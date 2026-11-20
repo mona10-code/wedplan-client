@@ -1,37 +1,27 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-
-import { DemoSignInCard } from "@/components/auth/demo-sign-in-card"
-import { PlaceholderPage } from "@/components/layout/placeholder-page"
+import type { Metadata } from "next";
+import { SignInForm } from "@/components/auth/sign-in-form";
+import { Heart } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Sign In",
-}
+  title: "Sign In - WedPlan",
+};
 
 export default function SignInPage() {
   return (
-    <PlaceholderPage
-      eyebrow="Welcome back"
-      title="Sign in to WedPlan"
-      description={
-        <>
-          Email/password and Google sign-in are handled by Better Auth once the Express API is
-          connected. For now, pick a demo role to preview the authenticated navbar and dashboard
-          routes.
-        </>
-      }
-    >
-      <DemoSignInCard />
-
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        New to WedPlan?{" "}
-        <Link
-          href="/sign-up"
-          className="font-medium text-primary underline-offset-4 hover:underline"
-        >
-          Create an account
-        </Link>
-      </p>
-    </PlaceholderPage>
-  )
+    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
+      <div className="w-full max-w-md space-y-8 rounded-2xl border bg-card p-8 shadow-sm">
+        <div className="text-center">
+          <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 mb-4">
+            <Heart className="size-6 text-primary" />
+          </div>
+          <h2 className="text-3xl font-display font-semibold tracking-tight">Welcome back</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Sign in to your WedPlan account to manage your services and bookings.
+          </p>
+        </div>
+        
+        <SignInForm />
+      </div>
+    </div>
+  );
 }
