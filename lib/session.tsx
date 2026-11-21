@@ -2,6 +2,8 @@
 
 import * as React from "react"
 
+import { authClient } from "./auth-client"
+
 export type UserRole = "customer" | "vendor" | "admin"
 export type SubscriptionPlan = "free" | "premium"
 
@@ -18,145 +20,61 @@ export type SessionUser = {
   image?: string
   role: UserRole
   businessName?: string
-  subscriptionPlan?: SubscriptionPlan
+  subscriptionPlan: SubscriptionPlan
+  blocked: boolean
 }
 
-type SessionContextValue = {
-  user: SessionUser | null
-  isLoading: boolean
-  signInAs: (role: UserRole) => void
-  signOut: () => void
+type RawSessionUser = {
+  id: string
+  name: string
+  email: string
+  image?: string | null
+  role?: string | null
+  businessName?: string | null
+  subscriptionPlan?: string | null
+  blocked?: boolean | null
+}
+
+function toRole(value: string | null | undefined): UserRole {
+  return value === "vendor" || value === "admin" ? value : "customer"
+}
+
+function toPlan(value: string | null | undefined): SubscriptionPlan {
+  return value === "premium" ? "premium" : "free"
 }
 
 /**
- * Temporary demo session.
+ * The single source of truth for the signed-in user across the app.
  *
- * The navbar only depends on the small contract below
- * (`user`, `isLoading`, `signOut`), so switching to Better Auth later means
- * replacing the provider body with `authClient.useSession()` - no navbar
- * component has to change.
+ * `authClient.useSession()` subscribes to Better Auth's shared store, so the
+ * navbar, dashboard and guards all update the moment a user signs in or out -
+ * no page reload required.
  */
-const STORAGE_KEY = "wedplan-demo-session"
-// Sentinel returned by the server snapshot. React keeps it during hydration
-// and immediately replaces it with the real client snapshot afterwards.
-const SERVER_SNAPSHOT = "__wedplan_server__"
+export function useSession() {
+  const { data, isPending } = authClient.useSession()
 
-export const DEMO_USERS: Record<UserRole, SessionUser> = {
-  customer: {
-    id: "demo-customer",
-    name: "Amelia Hart",
-    email: "customer@wedplan.demo",
-    image: "https://i.pravatar.cc/160?img=47",
-    role: "customer",
-  },
-  vendor: {
-    id: "demo-vendor",
-    name: "Noah Bennett",
-    email: "vendor@wedplan.demo",
-    image: "https://i.pravatar.cc/160?img=12",
-    role: "vendor",
-    businessName: "Rose & Vine Events",
-    subscriptionPlan: "free",
-  },
-  admin: {
-    id: "demo-admin",
-    name: "WedPlan Admin",
-    email: "admin@wedplan.demo",
-    image: "https://i.pravatar.cc/160?img=8",
-    role: "admin",
-  },
-}
+  const raw = data?.user as RawSessionUser | undefined
 
-const SessionContext = React.createContext<SessionContextValue | null>(null)
-
-const listeners = new Set<() => void>()
-
-function emit() {
-  for (const listener of listeners) {
-    listener()
-  }
-}
-
-function subscribe(onStoreChange: () => void) {
-  listeners.add(onStoreChange)
-  window.addEventListener("storage", onStoreChange)
-
-  return () => {
-    listeners.delete(onStoreChange)
-    window.removeEventListener("storage", onStoreChange)
-  }
-}
-
-function getSnapshot() {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? ""
-  } catch {
-    return ""
-  }
-}
-
-function getServerSnapshot() {
-  return SERVER_SNAPSHOT
-}
-
-function isRole(value: unknown): value is UserRole {
-  return value === "customer" || value === "vendor" || value === "admin"
-}
-
-function parseUser(raw: string): SessionUser | null {
-  if (!raw) {
-    return null
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as Partial<SessionUser> | null
-    if (!parsed || !isRole(parsed.role) || !parsed.id || !parsed.email) {
+  const user = React.useMemo<SessionUser | null>(() => {
+    if (!raw) {
       return null
     }
 
     return {
-      id: parsed.id,
-      name: parsed.name || parsed.email,
-      email: parsed.email,
-      image: parsed.image,
-      role: parsed.role,
-      businessName: parsed.businessName,
-      subscriptionPlan: parsed.subscriptionPlan,
+      id: raw.id,
+      name: raw.name,
+      email: raw.email,
+      image: raw.image ?? undefined,
+      role: toRole(raw.role),
+      businessName: raw.businessName ?? undefined,
+      subscriptionPlan: toPlan(raw.subscriptionPlan),
+      blocked: raw.blocked ?? false,
     }
-  } catch {
-    return null
-  }
-}
+  }, [raw])
 
-export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const raw = React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
-  const isLoading = raw === SERVER_SNAPSHOT
-  const user = React.useMemo(() => (isLoading ? null : parseUser(raw)), [isLoading, raw])
-
-  const signInAs = React.useCallback((role: UserRole) => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(DEMO_USERS[role]))
-    emit()
+  const signOut = React.useCallback(async () => {
+    await authClient.signOut()
   }, [])
 
-  const signOut = React.useCallback(() => {
-    window.localStorage.removeItem(STORAGE_KEY)
-    emit()
-  }, [])
-
-  const value = React.useMemo<SessionContextValue>(
-    () => ({ user, isLoading, signInAs, signOut }),
-    [user, isLoading, signInAs, signOut]
-  )
-
-  return <SessionContext value={value}>{children}</SessionContext>
-}
-
-export function useSession() {
-  const context = React.useContext(SessionContext)
-
-  if (!context) {
-    throw new Error("useSession must be used within a SessionProvider")
-  }
-
-  return context
+  return { user, isLoading: isPending, signOut }
 }

@@ -1,71 +1,144 @@
-"use client";
+"use client"
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { Mail, Lock, User, Loader2, Image as ImageIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useSession } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { Image as ImageIcon, Loader2, Lock, Mail, User, X } from "lucide-react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { authClient } from "@/lib/auth-client"
+import { uploadImage, validateImageFile } from "@/lib/imgbb"
+import { cn } from "@/lib/utils"
+
+type SignUpRole = "customer" | "vendor"
 
 export function SignUpForm() {
-  const router = useRouter();
-  const { signInAs } = useSession();
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState("");
-  
+  const router = useRouter()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     password: "",
-    role: "customer" as "customer" | "vendor",
-  });
+    businessName: "",
+    role: "customer" as SignUpRole,
+  })
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({ ...formData, [e.target.id]: e.target.value });
-  };
+    setFormData({ ...formData, [e.target.id]: e.target.value })
+  }
 
-  const handleRegister = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
 
-    // ১. ফাঁকা ফিল্ড চেক
+    if (!file) {
+      setImageFile(null)
+      setImagePreview(null)
+      return
+    }
+
+    const validationError = validateImageFile(file)
+    if (validationError) {
+      setError(validationError)
+      e.target.value = ""
+      return
+    }
+
+    setError("")
+    setImageFile(file)
+    setImagePreview(URL.createObjectURL(file))
+  }
+
+  const clearImage = () => {
+    setImageFile(null)
+    setImagePreview(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ""
+    }
+  }
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError("")
+
     if (!formData.name || !formData.email || !formData.password) {
-      setError("Please fill in all required fields.");
-      return;
+      setError("Please fill in all required fields.")
+      return
     }
 
-    // ২. পাসওয়ার্ড রুল চেক (মিনিমাম ৬ অক্ষর, ১টি বড়, ১টি ছোট হাতের)
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z]).{6,}$/;
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z]).{6,}$/
     if (!passwordRegex.test(formData.password)) {
-      setError("Password must be at least 6 characters, include one uppercase and one lowercase letter.");
-      return;
+      setError("Password must be at least 6 characters, include one uppercase and one lowercase letter.")
+      return
     }
 
-    setIsLoading(true);
+    if (formData.role === "vendor" && !formData.businessName.trim()) {
+      setError("Please add your business name so customers know who they are booking.")
+      return
+    }
 
-    // মক রেজিস্ট্রেশন সিমুলেশন
-    setTimeout(() => {
-      setIsLoading(false);
-      signInAs(formData.role); // সেশন সেট করা হলো
-      router.push("/dashboard"); // ড্যাশবোর্ডে রিডাইরেক্ট
-    }, 1500);
-  };
+    setIsLoading(true)
 
-  const handleGoogleLogin = () => {
-    setIsLoading(true);
-    setTimeout(() => {
-      signInAs("customer");
-      router.push("/dashboard");
-    }, 1500);
-  };
+    try {
+      const image = imageFile ? await uploadImage(imageFile) : undefined
+
+      const { error: signUpError } = await authClient.signUp.email({
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
+        image,
+        role: formData.role,
+        businessName: formData.role === "vendor" ? formData.businessName.trim() : undefined,
+      })
+
+      if (signUpError) {
+        setError(
+          signUpError.status === 422
+            ? "An account with this email already exists."
+            : (signUpError.message ?? "We could not create your account. Please try again.")
+        )
+        setIsLoading(false)
+        return
+      }
+
+      toast.success("Account created. Welcome to WedPlan!")
+      router.replace("/dashboard")
+      router.refresh()
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Something went wrong.")
+      setIsLoading(false)
+    }
+  }
+
+  const handleGoogleLogin = async () => {
+    setError("")
+    setIsLoading(true)
+
+    const { error: socialError } = await authClient.signIn.social({
+      provider: "google",
+      callbackURL: "/dashboard",
+    })
+
+    if (socialError) {
+      setError("Google sign-up is not available right now. Please register with your email.")
+      setIsLoading(false)
+    }
+  }
 
   return (
     <div className="w-full max-w-md mx-auto space-y-6">
       {error && (
-        <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md border border-destructive/20 text-center">
+        <div
+          role="alert"
+          className="p-3 text-sm text-destructive bg-destructive/10 rounded-md border border-destructive/20 text-center"
+        >
           {error}
         </div>
       )}
@@ -78,6 +151,7 @@ export function SignUpForm() {
             <User className="absolute left-3 top-3 size-4 text-muted-foreground" />
             <Input
               id="name"
+              autoComplete="name"
               placeholder="John Doe"
               className="pl-10"
               value={formData.name}
@@ -95,6 +169,7 @@ export function SignUpForm() {
             <Input
               id="email"
               type="email"
+              autoComplete="email"
               placeholder="you@example.com"
               className="pl-10"
               value={formData.email}
@@ -112,6 +187,7 @@ export function SignUpForm() {
             <Input
               id="password"
               type="password"
+              autoComplete="new-password"
               placeholder="••••••••"
               className="pl-10"
               value={formData.password}
@@ -124,50 +200,91 @@ export function SignUpForm() {
           </p>
         </div>
 
-        {/* Profile Image (Mock UI for now) */}
+        {/* Profile Image */}
         <div className="space-y-2">
           <Label htmlFor="image">Profile Image (Optional)</Label>
           <div className="flex items-center gap-2 border rounded-md p-2 bg-muted/30">
             <ImageIcon className="size-5 text-muted-foreground ml-2" />
             <Input
               id="image"
+              ref={fileInputRef}
               type="file"
+              accept="image/*"
+              onChange={handleImageChange}
               className="border-0 bg-transparent file:text-sm file:font-medium cursor-pointer"
               disabled={isLoading}
             />
+            {imagePreview ? (
+              <button
+                type="button"
+                onClick={clearImage}
+                aria-label="Remove selected image"
+                className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            ) : null}
           </div>
+          {imagePreview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imagePreview}
+              alt="Selected profile preview"
+              className="size-16 rounded-full object-cover ring-2 ring-primary/20"
+            />
+          ) : null}
         </div>
 
         {/* Account Role */}
         <div className="space-y-2 pt-2">
           <Label>Account Role</Label>
           <div className="grid grid-cols-2 gap-4">
-            <div
-              onClick={() => !isLoading && setFormData({ ...formData, role: "customer" })}
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => setFormData({ ...formData, role: "customer" })}
+              aria-pressed={formData.role === "customer"}
               className={cn(
-                "cursor-pointer rounded-lg border p-4 text-center transition-all",
-                formData.role === "customer" 
-                  ? "border-primary bg-primary/5 ring-1 ring-primary" 
+                "rounded-lg border p-4 text-center transition-all",
+                formData.role === "customer"
+                  ? "border-primary bg-primary/5 ring-1 ring-primary"
                   : "hover:border-primary/50"
               )}
             >
               <p className="font-medium text-sm">Customer</p>
               <p className="text-xs text-muted-foreground mt-1">I want to book services</p>
-            </div>
-            <div
-              onClick={() => !isLoading && setFormData({ ...formData, role: "vendor" })}
+            </button>
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => setFormData({ ...formData, role: "vendor" })}
+              aria-pressed={formData.role === "vendor"}
               className={cn(
-                "cursor-pointer rounded-lg border p-4 text-center transition-all",
-                formData.role === "vendor" 
-                  ? "border-primary bg-primary/5 ring-1 ring-primary" 
+                "rounded-lg border p-4 text-center transition-all",
+                formData.role === "vendor"
+                  ? "border-primary bg-primary/5 ring-1 ring-primary"
                   : "hover:border-primary/50"
               )}
             >
               <p className="font-medium text-sm">Vendor</p>
               <p className="text-xs text-muted-foreground mt-1">I want to list services</p>
-            </div>
+            </button>
           </div>
         </div>
+
+        {/* Vendor business name */}
+        {formData.role === "vendor" ? (
+          <div className="space-y-2">
+            <Label htmlFor="businessName">Business Name</Label>
+            <Input
+              id="businessName"
+              placeholder="Rose & Vine Events"
+              value={formData.businessName}
+              onChange={handleChange}
+              disabled={isLoading}
+            />
+          </div>
+        ) : null}
 
         <Button type="submit" className="w-full h-11 mt-2" disabled={isLoading}>
           {isLoading ? (
@@ -210,5 +327,5 @@ export function SignUpForm() {
         </Link>
       </p>
     </div>
-  );
+  )
 }
