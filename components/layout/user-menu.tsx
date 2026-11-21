@@ -30,12 +30,12 @@ export function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Open account menu"
-        className="group flex items-center gap-2 rounded-full border border-transparent p-0.5 pr-1.5 outline-none transition-colors hover:border-border hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 data-[popup-open]:border-border data-[popup-open]:bg-muted/60"
+        className="group flex items-center gap-2 rounded-full border border-transparent p-0.5 pr-1.5 outline-none transition-colors hover:border-border hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:border-border data-popup-open:bg-muted/60"
       >
         <UserAvatar user={user} />
         <span className="hidden max-w-24 truncate text-sm font-medium xl:block">{firstName}</span>
         <ChevronDown
-          className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]:rotate-180"
+          className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-popup-open:rotate-180"
           aria-hidden="true"
         />
       </DropdownMenuTrigger>
