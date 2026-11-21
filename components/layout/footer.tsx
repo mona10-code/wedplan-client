@@ -37,7 +37,7 @@ export function Footer() {
                 </svg>
               </Link>
             </div>
-          </div>
+          </div> 
 
           {/* 2. Quick Links */}
           <div>
