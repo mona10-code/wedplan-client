@@ -2,15 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { 
-  Plus, 
-  MoreHorizontal, 
-  Pencil, 
-  Trash2, 
-  Eye, 
-  Clock, 
-  CheckCircle2, 
-  XCircle 
+import {
+  Plus,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+  Eye,
+  Clock,
+  CheckCircle2,
+  ShieldCheck,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import { EmptyState } from "@/components/dashboard/empty-state";
+import { DashboardPageHeader } from "@/components/dashboard/page-header";
+import { useRequireAuth } from "@/lib/use-require-auth";
 
 // ডেমো ডাটা (পরে সার্ভার থেকে আসল ডাটা আনবো)
 const initialServices = [
@@ -57,10 +61,29 @@ const initialServices = [
   },
 ];
 
-export default function MyServicesPage() {
+/**
+ * `/dashboard/services` means different things per role: vendors manage their
+ * own listings here, admins use it as the review queue. The route guard in
+ * `DashboardShell` allows both roles, so the page itself picks the view.
+ */
+export default function ServicesPage() {
+  const { user } = useRequireAuth();
+
+  if (!user) {
+    return null;
+  }
+
+  return user.role === "admin" ? <AdminServicesView /> : <VendorServicesView />;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Vendor: my listings                                                        */
+/* -------------------------------------------------------------------------- */
+
+function VendorServicesView() {
   const [services, setServices] = useState(initialServices);
 
-  // স্ট্যাটাস অনুযায়ী ব্যাজের কালার
+  // সার্ভিসের স্ট্যাটাস অনুযায়ী ব্যাজ রেন্ডার করার হেল্পার
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "approved":
@@ -75,7 +98,7 @@ export default function MyServicesPage() {
   };
 
   const handleDelete = (id: string) => {
-    // আপাতত শুধু UI থেকে ডিলিট করছি, পরে এখানে API কল হবে
+    // আপাতত শুধু UI থেকে সরাচ্ছি, পরে আসল API কল যোগ হবে
     setServices(services.filter((s) => s.id !== id));
     toast.success("Service deleted successfully");
   };
@@ -126,10 +149,8 @@ export default function MyServicesPage() {
                   <TableCell className="text-right">
                     <DropdownMenu>
                       <DropdownMenuTrigger className="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground h-8 w-8 p-0">
-                        <Button variant="ghost" className="h-8 w-8 p-0">
                           <span className="sr-only">Open menu</span>
                           <MoreHorizontal className="h-4 w-4" />
-                        </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
@@ -155,6 +176,28 @@ export default function MyServicesPage() {
           </TableBody>
         </Table>
       </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Admin: review queue                                                        */
+/* -------------------------------------------------------------------------- */
+
+function AdminServicesView() {
+  return (
+    <div className="space-y-6">
+      <DashboardPageHeader
+        eyebrow="Moderation"
+        title="Review Services"
+        description="Approve or reject vendor listings before they appear in the public marketplace."
+      />
+
+      <EmptyState
+        icon={ShieldCheck}
+        title="Nothing to review yet"
+        description="New vendor submissions will appear here for approval. The review queue connects to the live API in the next step."
+      />
     </div>
   );
 }

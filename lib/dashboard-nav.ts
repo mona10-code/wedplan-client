@@ -19,6 +19,8 @@ export type DashboardNavItem = {
   exact?: boolean
 }
 
+const ALL_ROLES: UserRole[] = ["customer", "vendor", "admin"]
+
 /**
  * Sidebar links per role. The same URL can mean different things for different
  * roles (`/dashboard/services` is "my listings" for a vendor and "review queue"
@@ -44,6 +46,30 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavItem[]> = {
   ],
 }
 
+type RouteRule = {
+  match: string
+  roles: UserRole[]
+  exact?: boolean
+}
+
+/**
+ * Explicit access rules for dashboard routes.
+ *
+ * Access is declared here instead of being inferred from the sidebar, because
+ * a role can hold a link to a route another role also sees. The longest
+ * matching prefix wins, so `/dashboard/services/add` can stay vendor-only even
+ * though admins may open `/dashboard/services`.
+ */
+const DASHBOARD_ROUTE_RULES: RouteRule[] = [
+  { match: "/dashboard", roles: ALL_ROLES, exact: true },
+  { match: "/dashboard/bookings", roles: ["customer", "vendor"] },
+  { match: "/dashboard/services/add", roles: ["vendor"] },
+  { match: "/dashboard/services", roles: ["vendor", "admin"] },
+  { match: "/dashboard/subscription", roles: ["vendor"] },
+  { match: "/dashboard/users", roles: ["admin"] },
+  { match: "/dashboard/transactions", roles: ["admin"] },
+]
+
 export function isDashboardNavActive(pathname: string, item: DashboardNavItem) {
   if (item.exact) {
     return pathname === item.href
@@ -52,11 +78,23 @@ export function isDashboardNavActive(pathname: string, item: DashboardNavItem) {
   return pathname === item.href || pathname.startsWith(`${item.href}/`)
 }
 
+function matchesRule(pathname: string, rule: RouteRule) {
+  if (rule.exact) {
+    return pathname === rule.match
+  }
+
+  return pathname === rule.match || pathname.startsWith(`${rule.match}/`)
+}
+
 /** Keeps each role inside its own dashboard area. `/profile` is shared. */
 export function canAccessDashboardPath(role: UserRole, pathname: string) {
   if (pathname === "/profile" || pathname.startsWith("/profile/")) {
     return true
   }
 
-  return DASHBOARD_NAV[role].some((item) => isDashboardNavActive(pathname, item))
+  const rule = DASHBOARD_ROUTE_RULES.filter((candidate) => matchesRule(pathname, candidate)).sort(
+    (a, b) => b.match.length - a.match.length
+  )[0]
+
+  return rule ? rule.roles.includes(role) : false
 }

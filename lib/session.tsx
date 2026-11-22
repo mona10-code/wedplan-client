@@ -36,7 +36,9 @@ type RawSessionUser = {
 }
 
 function toRole(value: string | null | undefined): UserRole {
-  return value === "vendor" || value === "admin" ? value : "customer"
+  const role = typeof value === "string" ? value.trim().toLowerCase() : ""
+
+  return role === "vendor" || role === "admin" ? role : "customer"
 }
 
 function toPlan(value: string | null | undefined): SubscriptionPlan {
