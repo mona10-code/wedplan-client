@@ -72,8 +72,8 @@ export default function AddServicePage() {
     }
   };
 
-  // ফর্ম সাবমিট হ্যান্ডলার
-  const handleSubmit = (e: React.FormEvent) => {
+   // ফর্ম সাবমিট হ্যান্ডলার
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!formData.serviceName || !formData.category || !formData.price || !formData.location) {
@@ -88,13 +88,40 @@ export default function AddServicePage() {
 
     setIsLoading(true);
 
-    // এখানে পরবর্তীতে Express API তে ডাটা পাঠানো হবে
-    setTimeout(() => {
+    try {
+      // আসল API কল
+      const response = await fetch("/api/services", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include", // Better Auth এর কুকি পাঠানোর জন্য
+        body: JSON.stringify({
+          serviceName: formData.serviceName,
+          category: formData.category,
+          description: formData.description,
+          price: Number(formData.price),
+          location: formData.location,
+          images: imagePreview ? [imagePreview] : [], // ইমেজের লিংক অ্যারে আকারে পাঠাচ্ছি
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        toast.success("Service submitted successfully! It is now pending admin approval.");
+        router.push("/dashboard/services");
+      } else {
+        toast.error(data.error || "Failed to add service.");
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error("Network error. Please check if the server is running.");
+    } finally {
       setIsLoading(false);
-      toast.success("Service submitted successfully! It is now pending admin approval.");
-      router.push("/dashboard/services");
-    }, 1500);
+    }
   };
+  
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">

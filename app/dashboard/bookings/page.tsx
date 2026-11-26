@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { 
   CalendarHeart, 
   User, 
@@ -11,7 +11,8 @@ import {
   X, 
   Clock, 
   CheckCircle2, 
-  XCircle 
+  XCircle,
+  Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,50 +22,77 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { DashboardPageHeader } from "@/components/dashboard/page-header";
 import { useRequireAuth } from "@/lib/use-require-auth";
 
-// ডেমো ডাটা
-const initialBookings = [
-  {
-    id: "B-1001",
-    customerName: "Sarah Ahmed",
-    customerEmail: "sarah@example.com",
-    serviceName: "Premium Wedding Photography",
-    eventDate: "2026-12-15",
-    eventLocation: "Radisson Blu, Dhaka",
-    message: "We need full day coverage for the wedding and reception. Please let us know if you have a team.",
-    status: "pending",
-  },
-  {
-    id: "B-1002",
-    customerName: "Rahat Khan",
-    customerEmail: "rahat@example.com",
-    serviceName: "Luxury Wedding Venue",
-    eventDate: "2026-11-20",
-    eventLocation: "Cox's Bazar",
-    message: "Looking for a 2-day booking for the main event.",
-    status: "accepted",
-  },
-];
-
 export default function BookingsPage() {
   const { user } = useRequireAuth();
-  const [bookings, setBookings] = useState(initialBookings);
+  const [bookings, setBookings] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  if (!user) {
-    return null;
-  }
+  // ১. API থেকে ডাটা লোড করা
+  useEffect(() => {
+    if (!user) return;
 
-  const isVendor = user.role === "vendor";
+    const fetchBookings = async () => {
+      try {
+        const endpoint = user.role === "vendor" ? "/api/bookings/vendor" : "/api/bookings/customer";
+        
+        const res = await fetch(endpoint, {
+           credentials: "include" 
+        });
+        
+        if (res.ok) {
+          const data = await res.json();
+          
+          // ⚠️ সেফটি চেক: ডাটা আসলেই অ্যারে কিনা
+          if (Array.isArray(data)) {
+            setBookings(data);
+          } else {
+            console.error("API did not return an array. It returned:", data);
+            setBookings([]); // খালি অ্যারে সেট করে দিলাম
+          }
+        } else {
+          setBookings([]);
+          toast.error("Failed to load bookings.");
+        }
+      } catch (error) {
+        console.error("Failed to fetch bookings", error);
+        setBookings([]);
+        toast.error("Network error while loading bookings.");
+      } finally {
+        setIsLoading(false);
+      }
+    };
 
-  const handleStatusChange = (id: string, newStatus: "accepted" | "rejected" | "cancelled") => {
-    setBookings(bookings.map((b) => 
-      b.id === id ? { ...b, status: newStatus } : b
-    ));
-    
-    if (newStatus === "accepted") toast.success("Booking request accepted!");
-    if (newStatus === "rejected") toast.error("Booking request rejected.");
-    if (newStatus === "cancelled") toast.success("Booking cancelled.");
+    fetchBookings();
+  }, [user]);
+
+  // ২. স্ট্যাটাস আপডেট করা (Accept/Reject/Cancel)
+  const handleStatusChange = async (id: string, newStatus: "accepted" | "rejected" | "cancelled") => {
+    try {
+      const res = await fetch(`/api/bookings/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ status: newStatus })
+      });
+
+      if (res.ok) {
+        setBookings(bookings.map((b) => 
+          b._id === id ? { ...b, status: newStatus } : b
+        ));
+        
+        if (newStatus === "accepted") toast.success("Booking request accepted!");
+        if (newStatus === "rejected") toast.error("Booking request rejected.");
+        if (newStatus === "cancelled") toast.success("Booking cancelled.");
+      } else {
+        const errorData = await res.json();
+        toast.error(errorData.error || "Failed to update status");
+      }
+    } catch (error) {
+       toast.error("Network error");
+    }
   };
 
+  // ৩. স্ট্যাটাস ব্যাজ
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "accepted":
@@ -80,9 +108,25 @@ export default function BookingsPage() {
     }
   };
 
+  // ৪. অথেনটিকেশন চেক
+  if (!user) {
+    return null;
+  }
+
+  const isVendor = user.role === "vendor";
+
+  // ৫. লোডিং স্টেট
+  if (isLoading) {
+    return (
+      <div className="flex flex-col h-[60vh] items-center justify-center gap-4">
+        <Loader2 className="size-8 animate-spin text-primary" />
+        <p className="text-muted-foreground">Loading bookings...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
-      {/* এআই এর হেডার */}
       <DashboardPageHeader
         eyebrow={isVendor ? "Booking requests" : "My bookings"}
         title={isVendor ? "Requests from couples" : "Your bookings"}
@@ -93,7 +137,7 @@ export default function BookingsPage() {
         }
       />
 
-      {/* কন্ডিশনাল রেন্ডারিং: ডাটা না থাকলে এম্পটি স্টেট, থাকলে কার্ড */}
+      {/* ডাটা না থাকলে এম্পটি স্টেট */}
       {bookings.length === 0 ? (
         <EmptyState
           icon={CalendarHeart}
@@ -107,85 +151,99 @@ export default function BookingsPage() {
       ) : (
         <div className="grid gap-4">
           {bookings.map((booking) => (
-            <Card key={booking.id} className="overflow-hidden">
+            <Card key={booking._id} className="overflow-hidden">
               <CardHeader className="bg-muted/30 pb-4 border-b">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <CardTitle className="text-lg text-primary">{booking.serviceName}</CardTitle>
-                    <p className="text-xs text-muted-foreground">Request ID: {booking.id}</p>
+                    <CardTitle className="text-lg text-primary">
+                      Service Booking
+                    </CardTitle>
+                    <p className="text-xs text-muted-foreground">
+                      Request ID: ...{booking._id?.slice(-6)}
+                    </p>
                   </div>
                   <div>{getStatusBadge(booking.status)}</div>
                 </div>
               </CardHeader>
               
               <CardContent className="pt-6 grid gap-6 sm:grid-cols-2">
+                {/* Customer Info */}
                 <div className="space-y-3">
                   <h4 className="font-semibold text-sm text-foreground">Customer Information</h4>
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <User className="size-4 text-primary" />
-                      <span className="font-medium text-foreground">{booking.customerName}</span>
+                      <span className="font-medium text-foreground">{booking.customerName || "Customer"}</span>
                     </div>
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <span className="size-4 text-center text-primary text-xs font-bold">@</span>
-                      {booking.customerEmail}
+                      {booking.customerEmail || "email@example.com"}
                     </div>
                   </div>
                 </div>
 
+                {/* Event Details */}
                 <div className="space-y-3">
                   <h4 className="font-semibold text-sm text-foreground">Event Details</h4>
                   <div className="space-y-2 text-sm text-muted-foreground">
                     <div className="flex items-center gap-2">
                       <Calendar className="size-4 text-primary" />
-                      {new Date(booking.eventDate).toLocaleDateString('en-US', { 
+                      {booking.eventDate ? new Date(booking.eventDate).toLocaleDateString('en-US', { 
                         year: 'numeric', month: 'long', day: 'numeric' 
-                      })}
+                      }) : "Date not provided"}
                     </div>
                     <div className="flex items-center gap-2">
                       <MapPin className="size-4 text-primary" />
-                      {booking.eventLocation}
+                      {booking.eventLocation || "Location not provided"}
                     </div>
                   </div>
                 </div>
 
+                {/* Message */}
                 <div className="sm:col-span-2 bg-muted/50 p-4 rounded-lg border">
                   <h4 className="font-semibold text-sm flex items-center gap-2 mb-2 text-foreground">
                     <MessageSquare className="size-4 text-primary" /> Customer Message
                   </h4>
-                  <p className="text-sm text-muted-foreground italic">"{booking.message}"</p>
+                  <p className="text-sm text-muted-foreground italic">
+                    "{booking.message || "No message provided."}"
+                  </p>
                 </div>
               </CardContent>
 
-              {/* ভেন্ডর হলে Accept/Reject অপশন দেখাবে */}
-              {isVendor && booking.status === "pending" && (
+              {/* Action Buttons (শুধুমাত্র Pending থাকলে দেখাবে) */}
+              {booking.status === "pending" && (
                 <CardFooter className="bg-muted/30 border-t pt-4 flex justify-end gap-3">
-                  <Button 
-                    variant="outline" 
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => handleStatusChange(booking.id, "rejected")}
-                  >
-                    <X className="mr-2 size-4" /> Reject
-                  </Button>
-                  <Button 
-                    className="bg-green-600 hover:bg-green-700 text-white"
-                    onClick={() => handleStatusChange(booking.id, "accepted")}
-                  >
-                    <Check className="mr-2 size-4" /> Accept
-                  </Button>
-                </CardFooter>
-              )}
+                  
+                  {/* কাস্টমার হলে Cancel বাটন */}
+                  {!isVendor && (
+                    <Button 
+                      variant="outline" 
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => handleStatusChange(booking._id, "cancelled")}
+                    >
+                      <X className="mr-2 size-4" /> Cancel Request
+                    </Button>
+                  )}
 
-              {/* কাস্টমার হলে Pending থাকা অবস্থায় Cancel অপশন দেখাবে */}
-              {!isVendor && booking.status === "pending" && (
-                <CardFooter className="bg-muted/30 border-t pt-4 flex justify-end gap-3">
-                  <Button 
-                    variant="outline" 
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => handleStatusChange(booking.id, "cancelled")}
-                  >
-                    <X className="mr-2 size-4" /> Cancel Request
-                  </Button>
+                  {/* ভেন্ডর হলে Reject এবং Accept বাটন */}
+                  {isVendor && (
+                    <>
+                      <Button 
+                        variant="outline" 
+                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => handleStatusChange(booking._id, "rejected")}
+                      >
+                        <X className="mr-2 size-4" /> Reject
+                      </Button>
+                      <Button 
+                        className="bg-green-600 hover:bg-green-700 text-white"
+                        onClick={() => handleStatusChange(booking._id, "accepted")}
+                      >
+                        <Check className="mr-2 size-4" /> Accept
+                      </Button>
+                    </>
+                  )}
+                  
                 </CardFooter>
               )}
             </Card>

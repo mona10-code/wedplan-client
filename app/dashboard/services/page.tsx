@@ -1,203 +1,155 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import {
-  Plus,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
+import { useState, useEffect } from "react";
+import { 
+  CheckCircle2, 
+  XCircle, 
+  Clock, 
   Eye,
-  Clock,
-  CheckCircle2,
-  ShieldCheck,
-  XCircle,
+  Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { EmptyState } from "@/components/dashboard/empty-state";
-import { DashboardPageHeader } from "@/components/dashboard/page-header";
 import { useRequireAuth } from "@/lib/use-require-auth";
 
-// ডেমো ডাটা (পরে সার্ভার থেকে আসল ডাটা আনবো)
-const initialServices = [
-  {
-    id: "1",
-    name: "Premium Wedding Photography",
-    category: "Photography",
-    price: 1200,
-    status: "approved",
-  },
-  {
-    id: "2",
-    name: "Luxury Wedding Venue",
-    category: "Venue",
-    price: 5000,
-    status: "pending",
-  },
-  {
-    id: "3",
-    name: "Floral Decoration Package",
-    category: "Decoration",
-    price: 800,
-    status: "rejected",
-  },
-];
-
-/**
- * `/dashboard/services` means different things per role: vendors manage their
- * own listings here, admins use it as the review queue. The route guard in
- * `DashboardShell` allows both roles, so the page itself picks the view.
- */
 export default function ServicesPage() {
   const { user } = useRequireAuth();
+  const [services, setServices] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isActionLoading, setIsActionLoading] = useState<string | null>(null);
 
-  if (!user) {
-    return null;
-  }
+  // API থেকে সার্ভিস লোড করা (পরে সার্ভারে আলাদা এন্ডপয়েন্ট বানাবো)
+  useEffect(() => {
+    if (!user) return;
 
-  return user.role === "admin" ? <AdminServicesView /> : <VendorServicesView />;
-}
+   const fetchServices = async () => {
+      try {
+        // অ্যাডমিন হলে /admin এন্ডপয়েন্টে যাবে, নাহলে /vendor বা / এ যাবে
+        const endpoint = user?.role === "admin" 
+            ? "/api/services/admin" 
+            : user?.role === "vendor" 
+                ? "/api/services/vendor" 
+                : "/api/services";
 
-/* -------------------------------------------------------------------------- */
-/* Vendor: my listings                                                        */
-/* -------------------------------------------------------------------------- */
+        const res = await fetch(endpoint, { credentials: "include" });
+        
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setServices(data);
+          } else {
+            setServices([]);
+          }
+        }
+      } catch (error) {
+        console.error("Fetch error:", error);
+        setServices([]);
+        toast.error("Network error while fetching services.");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchServices();
+  }, [user]);
 
-function VendorServicesView() {
-  const [services, setServices] = useState(initialServices);
+  // অ্যাডমিন Approved/Rejected করার ফাংশন (আসল API কল)
+  const handleAdminAction = async (id: string, status: "approved" | "rejected") => {
+    setIsActionLoading(id);
+    try {
+      // সার্ভারের /review এন্ডপয়েন্টে রিকোয়েস্ট পাঠাচ্ছি
+      const res = await fetch(`/api/services/${id}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include", // Better Auth এর কুকি পাঠানোর জন্য
+        body: JSON.stringify({ status })
+      });
 
-  // সার্ভিসের স্ট্যাটাস অনুযায়ী ব্যাজ রেন্ডার করার হেল্পার
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "approved":
-        return <Badge className="bg-green-500/10 text-green-500 hover:bg-green-500/20"><CheckCircle2 className="mr-1 size-3" /> Approved</Badge>;
-      case "pending":
-        return <Badge className="bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20"><Clock className="mr-1 size-3" /> Pending</Badge>;
-      case "rejected":
-        return <Badge className="bg-red-500/10 text-red-500 hover:bg-red-500/20"><XCircle className="mr-1 size-3" /> Rejected</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
+      if (res.ok) {
+        // সফল হলে UI আপডেট করছি
+        setServices(services.map(s => s._id === id ? { ...s, status } : s));
+        toast.success(`Service ${status} successfully!`);
+      } else {
+        const errorData = await res.json();
+        toast.error(errorData.error || "Action failed");
+      }
+    } catch (error) {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setIsActionLoading(null);
     }
   };
 
-  const handleDelete = (id: string) => {
-    // আপাতত শুধু UI থেকে সরাচ্ছি, পরে আসল API কল যোগ হবে
-    setServices(services.filter((s) => s.id !== id));
-    toast.success("Service deleted successfully");
-  };
+  if (!user) return null;
+  const isAdmin = user.role === "admin";
+
+  if (isLoading) {
+    return (
+      <div className="flex h-[60vh] items-center justify-center">
+        <Loader2 className="size-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-display font-semibold tracking-tight">My Services</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Manage all the services you have listed on WedPlan.
-          </p>
-        </div>
-        <Link href="/dashboard/services/add">
-          <Button className="w-full sm:w-auto">
-            <Plus className="mr-2 size-4" /> Add New Service
-          </Button>
-        </Link>
+      <div>
+        <h1 className="text-2xl font-display font-semibold tracking-tight">
+          {isAdmin ? "Review Services" : "My Services"}
+        </h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          {isAdmin ? "Review and approve vendor services." : "Manage your listed services."}
+        </p>
       </div>
 
-      {/* Services Table */}
-      <div className="rounded-md border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Service Name</TableHead>
-              <TableHead>Category</TableHead>
-              <TableHead>Price</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {services.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                  No services found. Add your first service!
-                </TableCell>
-              </TableRow>
-            ) : (
-              services.map((service) => (
-                <TableRow key={service.id}>
-                  <TableCell className="font-medium">{service.name}</TableCell>
-                  <TableCell>{service.category}</TableCell>
-                  <TableCell>${service.price}</TableCell>
-                  <TableCell>{getStatusBadge(service.status)}</TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground h-8 w-8 p-0">
-                          <span className="sr-only">Open menu</span>
-                          <MoreHorizontal className="h-4 w-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                        <DropdownMenuItem onClick={() => toast("View feature coming soon!")}>
-                          <Eye className="mr-2 size-4" /> View Details
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => toast("Edit feature coming soon!")}>
-                          <Pencil className="mr-2 size-4" /> Edit Service
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem 
-                          className="text-destructive focus:text-destructive"
-                          onClick={() => handleDelete(service.id)}
-                        >
-                          <Trash2 className="mr-2 size-4" /> Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+      <div className="grid gap-4">
+        {services.length === 0 ? (
+          <div className="text-center p-12 border rounded-xl bg-card text-muted-foreground">
+            No services found.
+          </div>
+        ) : (
+          services.map((service) => (
+            <Card key={service._id}>
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <div>
+                  <CardTitle className="text-lg text-primary">{service.serviceName}</CardTitle>
+                  <p className="text-xs text-muted-foreground">Vendor ID: {service.vendorId?.slice(-6)}</p>
+                </div>
+                <Badge variant={service.status === 'approved' ? 'default' : service.status === 'pending' ? 'secondary' : 'destructive'}>
+                  {service.status}
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-muted-foreground line-clamp-2">{service.description}</p>
+                <div className="mt-4 flex gap-4 text-sm font-medium">
+                  <span>Price: ${service.price}</span>
+                  <span>Category: {service.category}</span>
+                </div>
+              </CardContent>
+              {isAdmin && service.status === "pending" && (
+                <CardFooter className="bg-muted/30 border-t pt-4 flex justify-end gap-3">
+                  <Button 
+                    variant="outline" 
+                    className="text-destructive hover:bg-destructive/10"
+                    onClick={() => handleAdminAction(service._id, "rejected")}
+                    disabled={isActionLoading === service._id}
+                  >
+                    {isActionLoading === service._id ? <Loader2 className="mr-2 size-4 animate-spin" /> : <XCircle className="mr-2 size-4" />} Reject
+                  </Button>
+                  <Button 
+                    className="bg-green-600 hover:bg-green-700 text-white"
+                    onClick={() => handleAdminAction(service._id, "approved")}
+                    disabled={isActionLoading === service._id}
+                  >
+                    {isActionLoading === service._id ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />} Approve
+                  </Button>
+                </CardFooter>
+              )}
+            </Card>
+          ))
+        )}
       </div>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Admin: review queue                                                        */
-/* -------------------------------------------------------------------------- */
-
-function AdminServicesView() {
-  return (
-    <div className="space-y-6">
-      <DashboardPageHeader
-        eyebrow="Moderation"
-        title="Review Services"
-        description="Approve or reject vendor listings before they appear in the public marketplace."
-      />
-
-      <EmptyState
-        icon={ShieldCheck}
-        title="Nothing to review yet"
-        description="New vendor submissions will appear here for approval. The review queue connects to the live API in the next step."
-      />
     </div>
   );
 }
