@@ -96,7 +96,7 @@ export default function TransactionsPage() {
               date: formattedDate,
             };
           }
-        );
+        ); 
 
         const reportedRevenue =
           typeof data?.revenue === "number"
