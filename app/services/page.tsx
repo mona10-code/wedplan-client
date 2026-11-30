@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Search, MapPin, Star, SlidersHorizontal, ArrowRight, Loader2 } from "lucide-react";
+import { Search, MapPin, SlidersHorizontal, ArrowRight, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,11 +14,22 @@ import {
   SelectValue 
 } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
+import { toast } from "sonner";
 
 const categories = ["All", "Photography", "Venue", "Decoration", "Catering", "Makeup"];
 
+type ServiceListItem = {
+  _id: string;
+  serviceName: string;
+  category: string;
+  location?: string;
+  price: number;
+  images?: string[];
+  vendorName?: string;
+};
+
 export default function BrowseServicesPage() {
-  const [services, setServices] = useState<any[]>([]);
+  const [services, setServices] = useState<ServiceListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [category, setCategory] = useState("All");
@@ -30,11 +41,12 @@ export default function BrowseServicesPage() {
       try {
         const res = await fetch("/api/services"); // শুধু Approved সার্ভিস আসবে
         if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) setServices(data);
+          const data: unknown = await res.json();
+          if (Array.isArray(data)) setServices(data as ServiceListItem[]);
         }
-      } catch (error) {
+      } catch {
         console.error("Failed to fetch services");
+        toast.error("Could not load services. Please try again.");
       } finally {
         setIsLoading(false);
       }
@@ -51,8 +63,10 @@ export default function BrowseServicesPage() {
       return matchesSearch && matchesCategory;
     })
     .sort((a, b) => {
-      if (sortOrder === "low-to-high") return a.price - b.price;
-      if (sortOrder === "high-to-low") return b.price - a.price;
+      const priceA = a.price ?? 0;
+      const priceB = b.price ?? 0;
+      if (sortOrder === "low-to-high") return priceA - priceB;
+      if (sortOrder === "high-to-low") return priceB - priceA;
       return 0;
     });
 
@@ -125,14 +139,13 @@ export default function BrowseServicesPage() {
               </div>
 
               <CardContent className="p-5 flex flex-col flex-1">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-primary truncate max-w-[60%]">
-                    Verified Vendor
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="truncate text-xs font-medium text-primary">
+                    {service.vendorName || "WedPlan vendor"}
                   </span>
-                  <div className="flex items-center text-sm font-medium">
-                    <Star className="size-3.5 fill-yellow-400 text-yellow-400 mr-1" />
-                    4.8
-                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {service.category}
+                  </span>
                 </div>
                 
                 <h3 className="font-semibold text-lg leading-tight mb-2 line-clamp-2">

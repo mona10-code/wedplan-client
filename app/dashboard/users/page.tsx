@@ -1,106 +1,137 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { 
-  MoreHorizontal, 
-  ShieldAlert, 
-  ShieldCheck, 
-  User, 
-  Mail, 
-  Loader2 
+import { useEffect, useState } from "react";
+import {
+  Loader2,
+  Mail,
+  MoreHorizontal,
+  ShieldAlert,
+  ShieldCheck,
+  User,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+
 import { Badge } from "@/components/ui/badge";
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
-} from "@/components/ui/table";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-  DropdownMenuGroup, // ⚠️ এই ইমপোর্টটা নতুন যোগ করা হয়েছে
 } from "@/components/ui/dropdown-menu";
-import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { authFetch } from "@/lib/api-client";
+import { useRequireAuth } from "@/lib/use-require-auth";
+
+type ManagedUser = {
+  _id: string;
+  name: string;
+  email: string;
+  role: string;
+  isBlocked: boolean;
+  createdAt?: string | null;
+};
+
+function RoleBadge({ role }: { role: string }) {
+  switch (role) {
+    case "vendor":
+      return <Badge className="bg-purple-500/10 text-purple-600">Vendor</Badge>;
+    case "admin":
+      return <Badge className="bg-blue-500/10 text-blue-600">Admin</Badge>;
+    default:
+      return <Badge className="bg-gray-500/10 text-gray-600">Customer</Badge>;
+  }
+}
 
 export default function ManageUsersPage() {
-  const [users, setUsers] = useState<any[]>([]);
+  const { user: currentUser } = useRequireAuth();
+  const [users, setUsers] = useState<ManagedUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  // ১. API থেকে ইউজার লোড করা
   useEffect(() => {
+    if (!currentUser) return;
+
+    let cancelled = false;
+
     const fetchUsers = async () => {
       try {
-        const res = await fetch("/api/admin/users", { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) setUsers(data);
-        } else {
-          toast.error("Failed to load users.");
+        const response = await authFetch("/api/admin/users");
+
+        if (!response.ok) {
+          toast.error("Could not load users.");
+          return;
         }
-      } catch (error) {
-        toast.error("Network error.");
+
+        const data = await response.json();
+
+        if (!cancelled) {
+          setUsers(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (!cancelled) {
+          toast.error("Network error while loading users.");
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
-    fetchUsers();
-  }, []);
 
-  // ২. ব্লক/আনব্লক করার ফাংশন (আসল API কল)
+    void fetchUsers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
+
   const toggleBlockStatus = async (id: string, currentStatus: boolean) => {
     setActionLoading(id);
+
     try {
-      const res = await fetch(`/api/admin/users/${id}/block`, {
+      const response = await authFetch(`/api/admin/users/${id}/block`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ isBlocked: !currentStatus }),
       });
 
-      if (res.ok) {
-        setUsers(users.map((u) => u._id === id ? { ...u, isBlocked: !currentStatus } : u));
-        toast.success(`User ${!currentStatus ? 'blocked' : 'unblocked'} successfully.`);
-      } else {
-        const errorData = await res.json();
-        toast.error(errorData.error || "Failed to update status.");
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        toast.error(data.error || "Could not update the user.");
+        return;
       }
-    } catch (error) {
+
+      setUsers((current) =>
+        current.map((user) =>
+          user._id === id ? { ...user, isBlocked: !currentStatus } : user
+        )
+      );
+      toast.success(`User ${!currentStatus ? "blocked" : "unblocked"}.`);
+    } catch {
       toast.error("Network error.");
     } finally {
       setActionLoading(null);
     }
   };
 
-  const getRoleBadge = (role: string) => {
-    switch (role) {
-      case "vendor": return <Badge className="bg-purple-500/10 text-purple-500">Vendor</Badge>;
-      case "admin": return <Badge className="bg-blue-500/10 text-blue-500">Admin</Badge>;
-      default: return <Badge className="bg-gray-500/10 text-gray-500">Customer</Badge>;
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex h-[60vh] items-center justify-center">
-        <Loader2 className="size-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-display font-semibold tracking-tight">Manage Users</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          View all registered users. You can block users if they violate platform rules.
+        <h1 className="font-display text-2xl font-semibold tracking-tight">
+          Manage Users
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          View all registered accounts. Blocking a user signs them out and stops
+          them from using the platform.
         </p>
       </div>
 
@@ -108,75 +139,123 @@ export default function ManageUsersPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>User Info</TableHead>
+              <TableHead>User</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Joined Date</TableHead>
+              <TableHead>Joined</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {users.length === 0 ? (
+            {isLoading ? (
+              Array.from({ length: 4 }).map((_, index) => (
+                <TableRow key={index}>
+                  <TableCell colSpan={5}>
+                    <Skeleton className="h-8 w-full" />
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : users.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center h-24 text-muted-foreground">
+                <TableCell
+                  colSpan={5}
+                  className="h-24 text-center text-muted-foreground"
+                >
                   No users found.
                 </TableCell>
               </TableRow>
             ) : (
-              users.map((user) => (
-                <TableRow key={user._id}>
-                  <TableCell>
-                    <div className="flex flex-col">
-                      <span className="font-medium text-foreground flex items-center gap-2">
-                        <User className="size-3 text-muted-foreground" /> {user.name}
-                      </span>
-                      <span className="text-xs text-muted-foreground flex items-center gap-2 mt-1">
-                        <Mail className="size-3 text-muted-foreground" /> {user.email}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>{getRoleBadge(user.role)}</TableCell>
-                  <TableCell>
-                    {user.isBlocked ? (
-                      <Badge variant="destructive" className="bg-red-500/10 text-red-500">Blocked</Badge>
-                    ) : (
-                      <Badge variant="outline" className="border-green-500 text-green-500">Active</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : "N/A"}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none">
-                        <span className="sr-only">Open menu</span>
-                        {actionLoading === user._id ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {/* ⚠️ এখানে DropdownMenuGroup দিয়ে মোড়ানো হয়েছে */}
-                        <DropdownMenuGroup>
+              users.map((user) => {
+                const isSelf = currentUser?.id === user._id;
+
+                return (
+                  <TableRow key={user._id}>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span className="flex items-center gap-2 font-medium text-foreground">
+                          <User className="size-3 text-muted-foreground" aria-hidden="true" />
+                          {user.name}
+                          {isSelf ? (
+                            <span className="text-xs text-muted-foreground">(you)</span>
+                          ) : null}
+                        </span>
+                        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                          <Mail className="size-3 text-muted-foreground" aria-hidden="true" />
+                          {user.email}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <RoleBadge role={user.role} />
+                    </TableCell>
+                    <TableCell>
+                      {user.isBlocked ? (
+                        <Badge
+                          variant="destructive"
+                          className="bg-red-500/10 text-red-600"
+                        >
+                          Blocked
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="border-green-500 text-green-600"
+                        >
+                          Active
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {user.createdAt
+                        ? new Date(user.createdAt).toLocaleDateString()
+                        : "N/A"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          className="inline-flex size-8 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none"
+                          aria-label={`Actions for ${user.name}`}
+                        >
+                          {actionLoading === user._id ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <MoreHorizontal className="size-4" aria-hidden="true" />
+                          )}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
                           <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                          
-                          {user.role !== "admin" ? (
-                            <DropdownMenuItem 
-                              onClick={() => toggleBlockStatus(user._id, user.isBlocked)}
-                              className={user.isBlocked ? "text-green-600" : "text-destructive"}
+                          {user.role !== "admin" && !isSelf ? (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                toggleBlockStatus(user._id, user.isBlocked)
+                              }
+                              className={
+                                user.isBlocked ? "text-green-600" : "text-destructive"
+                              }
                             >
                               {user.isBlocked ? (
-                                <><ShieldCheck className="mr-2 size-4" /> Unblock User</>
+                                <>
+                                  <ShieldCheck className="mr-2 size-4" aria-hidden="true" />
+                                  Unblock user
+                                </>
                               ) : (
-                                <><ShieldAlert className="mr-2 size-4" /> Block User</>
+                                <>
+                                  <ShieldAlert className="mr-2 size-4" aria-hidden="true" />
+                                  Block user
+                                </>
                               )}
                             </DropdownMenuItem>
                           ) : (
-                            <DropdownMenuItem disabled>Cannot block Admin</DropdownMenuItem>
+                            <DropdownMenuItem disabled>
+                              Cannot block this account
+                            </DropdownMenuItem>
                           )}
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>

@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import {
   ArrowRight,
@@ -11,18 +12,21 @@ import {
   Package,
   Settings,
   ShieldCheck,
-  Store,
+  Users,
 } from "lucide-react"
-import { cn } from "cn"
+import { toast } from "sonner"
 
 import { UserAvatar } from "@/components/layout/user-avatar"
+import { buttonVariants } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { DashboardPageHeader } from "@/components/dashboard/page-header"
+import { authFetch } from "@/lib/api-client"
 import { DASHBOARD_NAV } from "@/lib/dashboard-nav"
 import { ROLE_LABELS, type SessionUser } from "@/lib/session"
 import { useRequireAuth } from "@/lib/use-require-auth"
+import { cn } from "@/lib/utils"
 
 const ROLE_INTROS = {
   customer: "Track your bookings and find the vendors who will make your day unforgettable.",
@@ -30,8 +34,34 @@ const ROLE_INTROS = {
   admin: "Keep WedPlan trustworthy by reviewing vendors and overseeing the marketplace.",
 } as const
 
+type VendorStats = {
+  totalServices: number
+  activeServices: number
+  pendingServices: number
+  pendingBookings: number
+  acceptedBookings: number
+  totalBookings: number
+  subscriptionPlan: string
+}
+
+type CustomerStats = {
+  totalBookings: number
+  pendingBookings: number
+  acceptedBookings: number
+}
+
+type AdminStats = {
+  totalUsers: number
+  totalVendors: number
+  totalServices: number
+  pendingServices: number
+  totalBookings: number
+  totalTransactions: number
+  revenue: number
+}
+
 /**
- * Role entry point for `/dashboard`. Each role gets its own overview; the
+ * Role entry point for `/dashboard`. Each role gets its own live overview; the
  * sidebar is rendered by `DashboardShell` from the same session role, so the
  * two can never disagree.
  */
@@ -46,7 +76,122 @@ export function DashboardView() {
     return <VendorOverview />
   }
 
-  return <StandardOverview user={user} />
+  if (user.role === "admin") {
+    return <AdminOverview />
+  }
+
+  return <CustomerOverview user={user} />
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shared                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function useApiStats<T>(endpoint: string) {
+  const [stats, setStats] = useState<T | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        const response = await authFetch(endpoint)
+
+        if (!response.ok) {
+          if (!cancelled) {
+            toast.error("We could not load your dashboard statistics.")
+          }
+          return
+        }
+
+        const data = (await response.json()) as T
+        if (!cancelled) {
+          setStats(data)
+        }
+      } catch {
+        if (!cancelled) {
+          toast.error("Network error while loading your dashboard.")
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void load()
+
+    return () => {
+      cancelled = true
+    }
+  }, [endpoint])
+
+  return { stats, isLoading }
+}
+
+type StatItem = {
+  title: string
+  value: string | number | undefined
+  icon: typeof Package
+  color: string
+}
+
+function StatsGrid({ stats, isLoading }: { stats: StatItem[]; isLoading: boolean }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {stats.map((stat) => (
+        <Card key={stat.title}>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              {stat.title}
+            </CardTitle>
+            <stat.icon className={cn("size-5", stat.color)} aria-hidden="true" />
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <Skeleton className="h-8 w-12" />
+            ) : (
+              <div className="text-2xl font-bold">{stat.value ?? 0}</div>
+            )}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+function PageIntro({ title, description }: { title: string; description: string }) {
+  return (
+    <div>
+      <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+      <p className="mt-1 text-muted-foreground">{description}</p>
+    </div>
+  )
+}
+
+function QuickActions({ role }: { role: "customer" | "vendor" | "admin" }) {
+  const links = DASHBOARD_NAV[role].filter((item) => item.href !== "/dashboard")
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Quick actions</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {links.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={cn(buttonVariants({ variant: "outline" }), "justify-start")}
+          >
+            <item.icon className="mr-2 size-4" aria-hidden="true" />
+            {item.title}
+          </Link>
+        ))}
+      </CardContent>
+    </Card>
+  )
 }
 
 /* -------------------------------------------------------------------------- */
@@ -54,85 +199,113 @@ export function DashboardView() {
 /* -------------------------------------------------------------------------- */
 
 function VendorOverview() {
-  const stats = [
-    { title: "Total Services", value: "5", icon: Package, color: "text-blue-500" },
-    { title: "Active Services", value: "3", icon: CheckCircle2, color: "text-green-500" },
-    { title: "Pending Bookings", value: "2", icon: Clock, color: "text-yellow-500" },
-    { title: "Accepted Bookings", value: "8", icon: CalendarCheck, color: "text-purple-500" },
+  const { stats, isLoading } = useApiStats<VendorStats>("/api/dashboard/vendor-stats")
+  const isPremium = stats?.subscriptionPlan === "premium"
+
+  const cards: StatItem[] = [
+    {
+      title: "Total Services",
+      value: stats?.totalServices,
+      icon: Package,
+      color: "text-blue-500",
+    },
+    {
+      title: "Active Services",
+      value: stats?.activeServices,
+      icon: CheckCircle2,
+      color: "text-green-500",
+    },
+    {
+      title: "Pending Bookings",
+      value: stats?.pendingBookings,
+      icon: Clock,
+      color: "text-yellow-500",
+    },
+    {
+      title: "Accepted Bookings",
+      value: stats?.acceptedBookings,
+      icon: CalendarCheck,
+      color: "text-purple-500",
+    },
   ]
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-display text-3xl font-semibold tracking-tight">Dashboard Overview</h1>
-        <p className="mt-1 text-muted-foreground">
-          Welcome back! Here&apos;s what&apos;s happening with your services today.
-        </p>
-      </div>
+      <PageIntro
+        title="Dashboard Overview"
+        description="Welcome back! Here's what's happening with your services today."
+      />
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {stats.map((stat) => (
-          <Card key={stat.title}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {stat.title}
-              </CardTitle>
-              <stat.icon className={cn("size-5", stat.color)} />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stat.value}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatsGrid stats={cards} isLoading={isLoading} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="border-primary/20 bg-primary/5">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Gem className="size-5 text-primary" />
+              <Gem className="size-5 text-primary" aria-hidden="true" />
               Subscription Plan
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <p className="text-2xl font-semibold capitalize">Free Plan</p>
+              {isLoading ? (
+                <Skeleton className="h-8 w-32" />
+              ) : (
+                <p className="text-2xl font-semibold capitalize">
+                  {stats?.subscriptionPlan ?? "free"} Plan
+                </p>
+              )}
               <p className="mt-1 text-sm text-muted-foreground">
-                You can publish up to 3 active services. Upgrade to Premium for unlimited services
-                and promotional benefits.
+                {isPremium
+                  ? "You have unlimited access to publish services."
+                  : "You can publish up to 3 active services. Upgrade to Premium for unlimited services and promotional benefits."}
               </p>
             </div>
-            <Button className="w-full sm:w-auto" render={<Link href="/dashboard/subscription" />}>
-              Upgrade to Premium
-            </Button>
+            {!isLoading && !isPremium ? (
+              <Link
+                href="/dashboard/subscription"
+                className={cn(buttonVariants(), "w-full sm:w-auto")}
+              >
+                Upgrade to Premium
+              </Link>
+            ) : null}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick Actions</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <Button variant="outline" className="justify-start" render={<Link href="/dashboard/services/add" />}>
-              <Package className="mr-2 size-4" /> Add a New Service
-            </Button>
-            <Button variant="outline" className="justify-start" render={<Link href="/dashboard/bookings" />}>
-              <Clock className="mr-2 size-4" /> Review Pending Bookings
-            </Button>
-          </CardContent>
-        </Card>
+        <QuickActions role="vendor" />
       </div>
     </div>
   )
 }
 
 /* -------------------------------------------------------------------------- */
-/* Customer + Admin                                                           */
+/* Customer                                                                   */
 /* -------------------------------------------------------------------------- */
 
-function StandardOverview({ user }: { user: SessionUser }) {
+function CustomerOverview({ user }: { user: SessionUser }) {
+  const { stats, isLoading } = useApiStats<CustomerStats>("/api/dashboard/customer-stats")
   const firstName = user.name.split(" ")[0]
-  const quickLinks = DASHBOARD_NAV[user.role].filter((item) => item.href !== "/dashboard")
+
+  const cards: StatItem[] = [
+    {
+      title: "Total Bookings",
+      value: stats?.totalBookings,
+      icon: CalendarHeart,
+      color: "text-blue-500",
+    },
+    {
+      title: "Pending Requests",
+      value: stats?.pendingBookings,
+      icon: Clock,
+      color: "text-yellow-500",
+    },
+    {
+      title: "Confirmed Bookings",
+      value: stats?.acceptedBookings,
+      icon: CalendarCheck,
+      color: "text-green-500",
+    },
+  ]
 
   return (
     <div className="space-y-8">
@@ -143,15 +316,33 @@ function StandardOverview({ user }: { user: SessionUser }) {
         actions={
           <Link
             href="/profile"
-            className={cn(
-              "inline-flex h-8 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium shadow-sm transition-colors hover:bg-muted"
-            )}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2")}
           >
             <Settings className="size-4" aria-hidden="true" />
             Profile settings
           </Link>
         }
       />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {cards.map((stat) => (
+          <Card key={stat.title}>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
+                {stat.title}
+              </CardTitle>
+              <stat.icon className={cn("size-5", stat.color)} aria-hidden="true" />
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <Skeleton className="h-8 w-12" />
+              ) : (
+                <div className="text-2xl font-bold">{stat.value ?? 0}</div>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
 
       <div className="grid gap-5 md:grid-cols-2">
         <section className="rounded-2xl border bg-card p-5">
@@ -174,13 +365,6 @@ function StandardOverview({ user }: { user: SessionUser }) {
                 <Badge variant="secondary">{ROLE_LABELS[user.role]}</Badge>
               </dd>
             </div>
-
-            {user.businessName ? (
-              <div className="flex items-center justify-between gap-4">
-                <dt className="text-muted-foreground">Business</dt>
-                <dd className="truncate font-medium text-foreground">{user.businessName}</dd>
-              </div>
-            ) : null}
           </dl>
 
           {user.blocked ? (
@@ -190,52 +374,9 @@ function StandardOverview({ user }: { user: SessionUser }) {
           ) : null}
         </section>
 
-        <section className="rounded-2xl border bg-card p-5">
-          <h2 className="text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-            Jump back in
-          </h2>
-
-          <div className="mt-4 space-y-2">
-            {quickLinks.map((item) => {
-              const Icon = item.icon
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-transparent px-3 py-2.5 transition-colors hover:border-border hover:bg-muted/60"
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10">
-                      <Icon className="size-4 text-primary" aria-hidden="true" />
-                    </span>
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {item.title}
-                    </span>
-                  </span>
-                  <ArrowRight
-                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
-                </Link>
-              )
-            })}
-          </div>
-        </section>
+        <QuickActions role="customer" />
       </div>
 
-      <RoleCallout role={user.role} />
-    </div>
-  )
-}
-
-/* -------------------------------------------------------------------------- */
-/* Callout                                                                    */
-/* -------------------------------------------------------------------------- */
-
-function RoleCallout({ role }: { role: "customer" | "vendor" | "admin" }) {
-  if (role === "customer") {
-    return (
       <section className="flex flex-col gap-4 rounded-2xl border border-primary/20 bg-primary/5 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <CalendarHeart className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
@@ -248,53 +389,102 @@ function RoleCallout({ role }: { role: "customer" | "vendor" | "admin" }) {
         </div>
         <Link
           href="/services"
-          className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className={cn(buttonVariants({ size: "sm" }), "shrink-0")}
         >
           Browse services
+          <ArrowRight className="ml-1 size-4" aria-hidden="true" />
         </Link>
       </section>
-    )
-  }
+    </div>
+  )
+}
 
-  if (role === "vendor") {
-    return (
+/* -------------------------------------------------------------------------- */
+/* Admin                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function AdminOverview() {
+  const { stats, isLoading } = useApiStats<AdminStats>("/api/dashboard/admin-stats")
+
+  const cards: StatItem[] = [
+    {
+      title: "Total Users",
+      value: stats?.totalUsers,
+      icon: Users,
+      color: "text-blue-500",
+    },
+    {
+      title: "Total Services",
+      value: stats?.totalServices,
+      icon: Package,
+      color: "text-green-500",
+    },
+    {
+      title: "Pending Services",
+      value: stats?.pendingServices,
+      icon: Clock,
+      color: "text-yellow-500",
+    },
+    {
+      title: "Transactions",
+      value: stats?.totalTransactions,
+      icon: Gem,
+      color: "text-purple-500",
+    },
+  ]
+
+  return (
+    <div className="space-y-8">
+      <PageIntro
+        title="Admin Overview"
+        description="Platform statistics and quick actions."
+      />
+
+      <StatsGrid stats={cards} isLoading={isLoading} />
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Gem className="size-5 text-primary" aria-hidden="true" />
+              Platform revenue
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <Skeleton className="h-8 w-24" />
+            ) : (
+              <p className="text-2xl font-bold">
+                ${(stats?.revenue ?? 0).toFixed(2)}
+              </p>
+            )}
+            <p className="mt-1 text-sm text-muted-foreground">
+              {stats?.totalVendors ?? 0} vendors · {stats?.totalBookings ?? 0} bookings
+            </p>
+          </CardContent>
+        </Card>
+
+        <QuickActions role="admin" />
+      </div>
+
       <section className="flex flex-col gap-4 rounded-2xl border border-primary/20 bg-primary/5 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <Store className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
           <div>
-            <h2 className="font-display text-lg font-semibold">Grow your business</h2>
+            <h2 className="font-display text-lg font-semibold">Keep the marketplace safe</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Keep your listings and availability current so couples can book with confidence.
+              New vendor listings wait for approval. Review them before couples can book.
             </p>
           </div>
         </div>
         <Link
           href="/dashboard/services"
-          className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className={cn(buttonVariants({ size: "sm" }), "shrink-0")}
         >
-          Manage services
+          Review services
+          <ArrowRight className="ml-1 size-4" aria-hidden="true" />
         </Link>
       </section>
-    )
-  }
-
-  return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-primary/20 bg-primary/5 p-5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-start gap-3">
-        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-        <div>
-          <h2 className="font-display text-lg font-semibold">Keep the marketplace safe</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            New vendor listings wait for list approval. Review them before couples can book.
-          </p>
-        </div>
-      </div>
-      <Link
-        href="/dashboard/services"
-        className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-      >
-        Review services
-      </Link>
-    </section>
+    </div>
   )
 }

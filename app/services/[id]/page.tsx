@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { MapPin, Star, ShieldCheck, Clock, Loader2 } from "lucide-react";
+import { MapPin, ShieldCheck, Clock, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,13 +14,30 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
+import { authFetch } from "@/lib/api-client";
+
+type ServiceDetail = {
+  _id: string;
+  serviceName: string;
+  category: string;
+  location?: string;
+  price: number;
+  description?: string;
+  images?: string[];
+  vendor?: {
+    name?: string;
+    email?: string;
+    businessName?: string | null;
+    image?: string | null;
+  } | null;
+};
 
 export default function ServiceDetailsPage() {
   const params = useParams();
   const router = useRouter();
   const { data: session } = authClient.useSession();
   
-  const [service, setService] = useState<any>(null);
+  const [service, setService] = useState<ServiceDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   
   const [isBookingOpen, setIsBookingOpen] = useState(false);
@@ -35,14 +52,14 @@ export default function ServiceDetailsPage() {
       try {
         const res = await fetch(`/api/services/${params.id}`);
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as ServiceDetail;
           setService(data);
           if (data.images && data.images.length > 0) setActiveImage(data.images[0]);
         } else {
           toast.error("Service not found");
           router.push("/services");
         }
-      } catch (error) {
+      } catch {
         toast.error("Failed to load service");
       } finally {
         setIsLoading(false);
@@ -56,11 +73,11 @@ export default function ServiceDetailsPage() {
     if (!session?.user) {
       e.preventDefault();
       toast.error("Please sign in to book this service.");
-      router.push("/sign-in");
+      router.push(`/sign-in?next=${encodeURIComponent(`/services/${params.id}`)}`);
       return;
     }
 
-    const role = (session.user as any).role;
+    const role = session.user.role;
     if (role === "vendor") {
       e.preventDefault();
       toast.error("Vendors cannot book services.");
@@ -77,6 +94,7 @@ export default function ServiceDetailsPage() {
   // বুকিং সাবমিট (API তে পাঠানো)
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!service) return;
     if (!bookingData.date || !bookingData.location) {
       toast.error("Please fill in the event date and location.");
       return;
@@ -84,28 +102,26 @@ export default function ServiceDetailsPage() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch("/api/bookings", {
+      const res = await authFetch("/api/bookings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({
           serviceId: service._id,
-          vendorId: service.vendorId,
           eventDate: bookingData.date,
           eventLocation: bookingData.location,
           message: bookingData.message,
-        })
+        }),
       });
+
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIsBookingOpen(false);
         toast.success("Booking request sent successfully!");
         router.push("/dashboard/bookings");
       } else {
-        const errorData = await res.json();
-        toast.error(errorData.error || "Failed to send request.");
+        toast.error(data.error || "Failed to send request.");
       }
-    } catch (error) {
+    } catch {
       toast.error("Network error.");
     } finally {
       setIsSubmitting(false);
@@ -138,9 +154,9 @@ export default function ServiceDetailsPage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={activeImage || "https://images.unsplash.com/photo-1519741497674-611481863552"} alt={service.serviceName} className="w-full h-full object-cover" />
             </div>
-            {service.images?.length > 1 && (
+            {(service.images?.length ?? 0) > 1 && (
               <div className="grid grid-cols-4 gap-4">
-                {service.images.map((img: string, idx: number) => (
+                {service.images?.map((img: string, idx: number) => (
                   <div key={idx} onClick={() => setActiveImage(img)} className={`aspect-video rounded-lg overflow-hidden border-2 cursor-pointer ${activeImage === img ? 'border-primary' : 'border-transparent opacity-70'}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={img} alt={`Thumb ${idx}`} className="w-full h-full object-cover" />
@@ -152,11 +168,11 @@ export default function ServiceDetailsPage() {
 
           <div className="space-y-6">
             <div>
-              <div className="flex items-center gap-3 mb-3">
+              <div className="flex flex-wrap items-center gap-3 mb-3">
                 <Badge variant="secondary" className="bg-primary/10 text-primary">{service.category}</Badge>
-                <div className="flex items-center text-sm font-medium">
-                  <Star className="size-4 fill-yellow-400 text-yellow-400 mr-1" /> 4.9 (100+ reviews)
-                </div>
+                <span className="text-sm text-muted-foreground">
+                  {service.vendor?.businessName || service.vendor?.name || "WedPlan vendor"}
+                </span>
               </div>
               <h1 className="text-3xl sm:text-4xl font-display font-semibold tracking-tight">{service.serviceName}</h1>
               <div className="flex items-center text-muted-foreground mt-3">
@@ -183,8 +199,8 @@ export default function ServiceDetailsPage() {
                   </div>
                 </div>
                 <div className="space-y-3 py-4 border-y border-border/50">
-                  <div className="flex items-center gap-3 text-sm text-muted-foreground"><ShieldCheck className="size-5 text-green-500" /> Verified Vendor</div>
-                  <div className="flex items-center gap-3 text-sm text-muted-foreground"><Clock className="size-5 text-blue-500" /> Quick Response Time</div>
+                  <div className="flex items-center gap-3 text-sm text-muted-foreground"><ShieldCheck className="size-5 text-green-500" /> Approved by WedPlan</div>
+                  <div className="flex items-center gap-3 text-sm text-muted-foreground"><Clock className="size-5 text-blue-500" /> Vendor replies to requests</div>
                 </div>
 
                 <Dialog open={isBookingOpen} onOpenChange={setIsBookingOpen}>
@@ -229,8 +245,8 @@ export default function ServiceDetailsPage() {
                     {service.vendor?.name?.charAt(0) || "V"}
                   </div>
                   <div>
-                    <p className="font-semibold text-foreground">{service.vendor?.name || "WedPlan Vendor"}</p>
-                    <p className="text-xs text-muted-foreground">Verified Partner</p>
+                    <p className="font-semibold text-foreground">{service.vendor?.businessName || service.vendor?.name || "WedPlan Vendor"}</p>
+                    <p className="text-xs text-muted-foreground">{service.vendor?.email || "Approved partner"}</p>
                   </div>
                 </div>
               </CardContent>

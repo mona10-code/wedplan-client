@@ -1,24 +1,39 @@
-import { createAuthClient } from "better-auth/react"
-import { inferAdditionalFields } from "better-auth/client/plugins"
+import { createAuthClient } from "better-auth/react";
+import {
+  inferAdditionalFields,
+  jwtClient,
+} from "better-auth/client/plugins";
 
 /**
- * Better Auth talks to `/api/auth/*` on this origin. `next.config.mjs` proxies
- * that path to the Express server, so no absolute API URL is needed here.
- *
- * The additional fields mirror `auth.js` on the server. Typing them keeps
- * `signUp.email()` and `useSession()` aware of `role`, `businessName`, etc.
+ * When `NEXT_PUBLIC_API_URL` is set, auth talks directly to the Express API
+ * (Better Auth appends `/api/auth`). Otherwise it stays same-origin and uses
+ * the `/api/auth/*` rewrite in `next.config.mjs`.
  */
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+
 export const authClient = createAuthClient({
+  baseURL: API_BASE_URL,
   plugins: [
     inferAdditionalFields({
       user: {
         role: { type: "string", required: false, defaultValue: "customer" },
         businessName: { type: "string", required: false },
-        subscriptionPlan: { type: "string", required: false, defaultValue: "free", input: false },
-        blocked: { type: "boolean", required: false, defaultValue: false, input: false },
+        subscriptionPlan: {
+          type: "string",
+          required: false,
+          defaultValue: "free",
+          input: false,
+        },
+        blocked: {
+          type: "boolean",
+          required: false,
+          defaultValue: false,
+          input: false,
+        },
       },
     }),
+    jwtClient(),
   ],
-})
+});
 
-export const { signIn, signUp, signOut, useSession, updateUser } = authClient
+export const { signIn, signUp, signOut, useSession, updateUser } = authClient;

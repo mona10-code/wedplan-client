@@ -2,6 +2,7 @@ import {
   CalendarHeart,
   CreditCard,
   LayoutDashboard,
+  Receipt,
   Search,
   ShieldCheck,
   Store,
@@ -37,6 +38,7 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavItem[]> = {
     { title: "My Services", href: "/dashboard/services", icon: Store },
     { title: "Booking Requests", href: "/dashboard/bookings", icon: CalendarHeart },
     { title: "Subscription", href: "/dashboard/subscription", icon: CreditCard },
+    { title: "Billing History", href: "/dashboard/transactions", icon: Receipt },
   ],
   admin: [
     { title: "Overview", href: "/dashboard", icon: LayoutDashboard, exact: true },
@@ -67,7 +69,7 @@ const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   { match: "/dashboard/services", roles: ["vendor", "admin"] },
   { match: "/dashboard/subscription", roles: ["vendor"] },
   { match: "/dashboard/users", roles: ["admin"] },
-  { match: "/dashboard/transactions", roles: ["admin"] },
+  { match: "/dashboard/transactions", roles: ["vendor", "admin"] },
 ]
 
 export function isDashboardNavActive(pathname: string, item: DashboardNavItem) {

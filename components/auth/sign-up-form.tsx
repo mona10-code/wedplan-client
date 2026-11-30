@@ -1,27 +1,33 @@
-"use client"
+"use client";
 
-import { useRef, useState } from "react"
-import { useRouter } from "next/navigation"
-import Link from "next/link"
-import { Image as ImageIcon, Loader2, Lock, Mail, User, X } from "lucide-react"
-import { toast } from "sonner"
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Image as ImageIcon, Loader2, Lock, Mail, User, X } from "lucide-react";
+import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { authClient } from "@/lib/auth-client"
-import { uploadImage, validateImageFile } from "@/lib/imgbb"
-import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  getClientOrigin,
+  getGoogleAuthErrorMessage,
+  getSafeNextPath,
+  GOOGLE_AUTH_ERROR_MESSAGE,
+} from "@/lib/auth-redirect";
+import { authClient } from "@/lib/auth-client";
+import { uploadImage, validateImageFile } from "@/lib/imgbb";
+import { cn } from "@/lib/utils";
 
-type SignUpRole = "customer" | "vendor"
+type SignUpRole = "customer" | "vendor";
 
 export function SignUpForm() {
-  const router = useRouter()
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [imageFile, setImageFile] = useState<File | null>(null)
-  const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -29,65 +35,91 @@ export function SignUpForm() {
     password: "",
     businessName: "",
     role: "customer" as SignUpRole,
-  })
+  });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({ ...formData, [e.target.id]: e.target.value })
-  }
+    setFormData({ ...formData, [e.target.id]: e.target.value });
+  };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-
+    const file = e.target.files?.[0];
     if (!file) {
-      setImageFile(null)
-      setImagePreview(null)
-      return
+      setImageFile(null);
+      setImagePreview(null);
+      return;
     }
 
-    const validationError = validateImageFile(file)
+    const validationError = validateImageFile(file);
     if (validationError) {
-      setError(validationError)
-      e.target.value = ""
-      return
+      setError(validationError);
+      e.target.value = "";
+      return;
     }
 
-    setError("")
-    setImageFile(file)
-    setImagePreview(URL.createObjectURL(file))
-  }
+    setError("");
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
 
   const clearImage = () => {
-    setImageFile(null)
-    setImagePreview(null)
+    setImageFile(null);
+    setImagePreview(null);
     if (fileInputRef.current) {
-      fileInputRef.current.value = ""
+      fileInputRef.current.value = "";
     }
-  }
+  };
+
+  // Better Auth appends `?error=...` when the OAuth callback fails.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthError = params.get("error");
+
+    if (!oauthError) {
+      return;
+    }
+
+    // One-time read of the OAuth callback result; the URL is cleaned right
+    // after, so this cannot loop or cascade renders.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setError(getGoogleAuthErrorMessage(oauthError));
+    setIsLoading(false);
+
+    params.delete("error");
+    params.delete("error_description");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`
+    );
+  }, []);
 
   const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError("")
+    e.preventDefault();
+    setError("");
 
     if (!formData.name || !formData.email || !formData.password) {
-      setError("Please fill in all required fields.")
-      return
+      setError("Please fill in all required fields.");
+      return;
     }
 
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z]).{6,}$/
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z]).{6,}$/;
     if (!passwordRegex.test(formData.password)) {
-      setError("Password must be at least 6 characters, include one uppercase and one lowercase letter.")
-      return
+      setError(
+        "Password must be at least 6 characters, include one uppercase and one lowercase letter."
+      );
+      return;
     }
 
     if (formData.role === "vendor" && !formData.businessName.trim()) {
-      setError("Please add your business name so customers know who they are booking.")
-      return
+      setError("Please add your business name so customers know who they are booking.");
+      return;
     }
 
-    setIsLoading(true)
+    setIsLoading(true);
 
     try {
-      const image = imageFile ? await uploadImage(imageFile) : undefined
+      const image = imageFile ? await uploadImage(imageFile) : undefined;
 
       const { error: signUpError } = await authClient.signUp.email({
         name: formData.name.trim(),
@@ -95,43 +127,60 @@ export function SignUpForm() {
         password: formData.password,
         image,
         role: formData.role,
-        businessName: formData.role === "vendor" ? formData.businessName.trim() : undefined,
-      })
+        businessName:
+          formData.role === "vendor" ? formData.businessName.trim() : undefined,
+      });
 
       if (signUpError) {
         setError(
           signUpError.status === 422
             ? "An account with this email already exists."
             : (signUpError.message ?? "We could not create your account. Please try again.")
-        )
-        setIsLoading(false)
-        return
+        );
+        setIsLoading(false);
+        return;
       }
 
-      toast.success("Account created. Welcome to WedPlan!")
-      router.replace("/dashboard")
-      router.refresh()
+      toast.success("Account created. Welcome to WedPlan!");
+      router.replace(getSafeNextPath());
+      router.refresh();
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Something went wrong.")
-      setIsLoading(false)
+      setError(
+        uploadError instanceof Error ? uploadError.message : "Something went wrong."
+      );
+      setIsLoading(false);
     }
-  }
+  };
 
   const handleGoogleLogin = async () => {
-    setError("")
-    setIsLoading(true)
+    setError("");
+    setIsLoading(true);
 
-    const { error: socialError } = await authClient.signIn.social({
-      provider: "google",
-      callbackURL: "/dashboard",
-    })
+    const destination = getSafeNextPath();
+    const clientOrigin = getClientOrigin();
 
-    if (socialError) {
-      setError("Google sign-up is not available right now. Please register with your email.")
-      setIsLoading(false)
+    const chosenRole = formData.role === "vendor" ? "vendor" : "customer";
+    if (typeof document !== "undefined") {
+      document.cookie = `wedplan_pending_role=${encodeURIComponent(chosenRole)}; path=/; max-age=300; SameSite=Lax`;
     }
-  }
 
+    try {
+      const { error: socialError } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: `${clientOrigin}${destination}`,
+        errorCallbackURL: `${clientOrigin}/sign-up`,
+      });
+
+      if (socialError) {
+        setError(socialError.message || GOOGLE_AUTH_ERROR_MESSAGE);
+        setIsLoading(false);
+      }
+      // On success Better Auth redirects the browser to Google.
+    } catch {
+      setError(GOOGLE_AUTH_ERROR_MESSAGE);
+      setIsLoading(false);
+    }
+  };
   return (
     <div className="w-full max-w-md mx-auto space-y-6">
       {error && (
@@ -188,7 +237,7 @@ export function SignUpForm() {
               id="password"
               type="password"
               autoComplete="new-password"
-              placeholder="••••••••"
+              placeholder="********"
               className="pl-10"
               value={formData.password}
               onChange={handleChange}

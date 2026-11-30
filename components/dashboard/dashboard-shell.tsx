@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Menu, ShieldAlert } from "lucide-react"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import { UserAvatar } from "@/components/layout/user-avatar"
 import { Badge } from "@/components/ui/badge"

@@ -1,5 +1,7 @@
 "use client"
 
+import { clearStoredJwt } from "@/lib/api-client";
+
 import * as React from "react"
 
 import { authClient } from "./auth-client"
@@ -75,6 +77,7 @@ export function useSession() {
   }, [raw])
 
   const signOut = React.useCallback(async () => {
+    clearStoredJwt()
     await authClient.signOut()
   }, [])
 

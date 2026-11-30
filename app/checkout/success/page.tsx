@@ -1,55 +1,35 @@
 "use client";
 
-import Link from "next/link";
-import { CheckCircle2, Crown, ArrowRight, LayoutDashboard } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 
+/**
+ * Legacy Stripe return URL. The real confirmation happens on the subscription
+ * page, which verifies the session with the API before showing "Premium".
+ * Forwarding keeps the query string so that verification can run.
+ */
 export default function CheckoutSuccessPage() {
+  const router = useRouter();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session_id");
+    const next = new URLSearchParams({ payment: "success" });
+
+    if (sessionId) {
+      next.set("session_id", sessionId);
+    }
+
+    router.replace(`/dashboard/subscription?${next.toString()}`);
+  }, [router]);
+
   return (
-    <div className="container mx-auto max-w-2xl px-4 py-20 flex flex-col items-center justify-center text-center">
-      
-      {/* Success Animation / Icon */}
-      <div className="relative mb-8">
-        <div className="absolute inset-0 animate-ping rounded-full bg-green-500/20" />
-        <div className="relative flex size-24 items-center justify-center rounded-full bg-green-500/10 border border-green-500/20">
-          <CheckCircle2 className="size-12 text-green-500" />
-        </div>
-      </div>
-
-      <h1 className="text-4xl font-display font-semibold tracking-tight mb-4">
-        Payment Successful!
-      </h1>
-      <p className="text-muted-foreground text-lg mb-8 max-w-md mx-auto">
-        Thank you for upgrading! Your account has been successfully upgraded to the Premium Plan. You can now publish unlimited services.
+    <div className="flex h-[60vh] flex-col items-center justify-center gap-4">
+      <Loader2 className="size-8 animate-spin text-primary" aria-hidden="true" />
+      <p className="text-sm text-muted-foreground">
+        Checking your payment...
       </p>
-
-      <Card className="w-full max-w-md bg-primary/5 border-primary/20 mb-8">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-xl flex items-center justify-center gap-2">
-            <Crown className="size-6 text-primary" /> Premium Activated
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground space-y-2">
-          <p>✓ Unlimited service publishing unlocked</p>
-          <p>✓ Priority listing in search results</p>
-          <p>✓ Premium badge on your profile</p>
-        </CardContent>
-      </Card>
-
-      <div className="flex flex-col sm:flex-row items-center gap-4">
-        <Link href="/dashboard">
-          <Button size="lg" className="w-full sm:w-auto h-12 px-8">
-            <LayoutDashboard className="mr-2 size-5" /> Go to Dashboard
-          </Button>
-        </Link>
-        <Link href="/dashboard/services">
-          <Button variant="outline" size="lg" className="w-full sm:w-auto h-12 px-8">
-            Add a Service <ArrowRight className="ml-2 size-5" />
-          </Button>
-        </Link>
-      </div>
-
     </div>
   );
 }

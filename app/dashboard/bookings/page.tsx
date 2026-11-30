@@ -1,128 +1,168 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { 
-  CalendarHeart, 
-  User, 
-  Calendar, 
-  MapPin, 
-  MessageSquare, 
-  Check, 
-  X, 
-  Clock, 
-  CheckCircle2, 
+import { useEffect, useState } from "react";
+import {
+  Calendar,
+  CalendarHeart,
+  Check,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MapPin,
+  MessageSquare,
+  User,
+  X,
   XCircle,
-  Loader2
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { DashboardPageHeader } from "@/components/dashboard/page-header";
+import { authFetch } from "@/lib/api-client";
 import { useRequireAuth } from "@/lib/use-require-auth";
+
+type BookingStatus = "pending" | "accepted" | "rejected" | "cancelled";
+
+type Booking = {
+  _id: string;
+  serviceTitle?: string;
+  serviceImage?: string | null;
+  servicePrice?: number | null;
+  customerName?: string;
+  customerEmail?: string;
+  eventDate?: string;
+  eventLocation?: string;
+  message?: string;
+  status: BookingStatus;
+};
+
+function StatusBadge({ status }: { status: BookingStatus }) {
+  switch (status) {
+    case "accepted":
+      return (
+        <Badge className="bg-green-500/10 text-green-600 hover:bg-green-500/20">
+          <CheckCircle2 className="mr-1 size-3" aria-hidden="true" /> Accepted
+        </Badge>
+      );
+    case "pending":
+      return (
+        <Badge className="bg-yellow-500/10 text-yellow-600 hover:bg-yellow-500/20">
+          <Clock className="mr-1 size-3" aria-hidden="true" /> Pending
+        </Badge>
+      );
+    case "rejected":
+      return (
+        <Badge className="bg-red-500/10 text-red-600 hover:bg-red-500/20">
+          <XCircle className="mr-1 size-3" aria-hidden="true" /> Rejected
+        </Badge>
+      );
+    case "cancelled":
+      return (
+        <Badge variant="outline" className="text-muted-foreground">
+          <XCircle className="mr-1 size-3" aria-hidden="true" /> Cancelled
+        </Badge>
+      );
+    default:
+      return <Badge variant="outline">{status}</Badge>;
+  }
+}
 
 export default function BookingsPage() {
   const { user } = useRequireAuth();
-  const [bookings, setBookings] = useState<any[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [actionId, setActionId] = useState<string | null>(null);
 
-  // ১. API থেকে ডাটা লোড করা
+  const isVendor = user?.role === "vendor";
+
   useEffect(() => {
     if (!user) return;
 
+    let cancelled = false;
+
     const fetchBookings = async () => {
       try {
-        const endpoint = user.role === "vendor" ? "/api/bookings/vendor" : "/api/bookings/customer";
-        
-        const res = await fetch(endpoint, {
-           credentials: "include" 
-        });
-        
-        if (res.ok) {
-          const data = await res.json();
-          
-          // ⚠️ সেফটি চেক: ডাটা আসলেই অ্যারে কিনা
-          if (Array.isArray(data)) {
-            setBookings(data);
-          } else {
-            console.error("API did not return an array. It returned:", data);
-            setBookings([]); // খালি অ্যারে সেট করে দিলাম
-          }
-        } else {
-          setBookings([]);
-          toast.error("Failed to load bookings.");
+        const endpoint = isVendor
+          ? "/api/bookings/vendor"
+          : "/api/bookings/customer";
+
+        const response = await authFetch(endpoint);
+
+        if (!response.ok) {
+          toast.error("Could not load bookings.");
+          return;
         }
-      } catch (error) {
-        console.error("Failed to fetch bookings", error);
-        setBookings([]);
-        toast.error("Network error while loading bookings.");
+
+        const data = await response.json();
+
+        if (!cancelled) {
+          setBookings(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (!cancelled) {
+          toast.error("Network error while loading bookings.");
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
 
-    fetchBookings();
-  }, [user]);
+    void fetchBookings();
 
-  // ২. স্ট্যাটাস আপডেট করা (Accept/Reject/Cancel)
-  const handleStatusChange = async (id: string, newStatus: "accepted" | "rejected" | "cancelled") => {
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isVendor]);
+
+  const handleStatusChange = async (
+    id: string,
+    newStatus: "accepted" | "rejected" | "cancelled"
+  ) => {
+    setActionId(id);
+
     try {
-      const res = await fetch(`/api/bookings/${id}`, {
+      const response = await authFetch(`/api/bookings/${id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify({ status: newStatus }),
       });
 
-      if (res.ok) {
-        setBookings(bookings.map((b) => 
-          b._id === id ? { ...b, status: newStatus } : b
-        ));
-        
-        if (newStatus === "accepted") toast.success("Booking request accepted!");
-        if (newStatus === "rejected") toast.error("Booking request rejected.");
-        if (newStatus === "cancelled") toast.success("Booking cancelled.");
-      } else {
-        const errorData = await res.json();
-        toast.error(errorData.error || "Failed to update status");
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        toast.error(data.error || "Could not update the booking.");
+        return;
       }
-    } catch (error) {
-       toast.error("Network error");
+
+      setBookings((current) =>
+        current.map((booking) =>
+          booking._id === id ? { ...booking, status: newStatus } : booking
+        )
+      );
+
+      if (newStatus === "accepted") toast.success("Booking accepted.");
+      if (newStatus === "rejected") toast.success("Booking rejected.");
+      if (newStatus === "cancelled") toast.success("Booking cancelled.");
+    } catch {
+      toast.error("Network error.");
+    } finally {
+      setActionId(null);
     }
   };
 
-  // ৩. স্ট্যাটাস ব্যাজ
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "accepted":
-        return <Badge className="bg-green-500/10 text-green-500 hover:bg-green-500/20"><CheckCircle2 className="mr-1 size-3" /> Accepted</Badge>;
-      case "pending":
-        return <Badge className="bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20"><Clock className="mr-1 size-3" /> Pending</Badge>;
-      case "rejected":
-        return <Badge className="bg-red-500/10 text-red-500 hover:bg-red-500/20"><XCircle className="mr-1 size-3" /> Rejected</Badge>;
-      case "cancelled":
-        return <Badge className="bg-gray-500/10 text-gray-500 hover:bg-gray-500/20"><XCircle className="mr-1 size-3" /> Cancelled</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  // ৪. অথেনটিকেশন চেক
   if (!user) {
     return null;
-  }
-
-  const isVendor = user.role === "vendor";
-
-  // ৫. লোডিং স্টেট
-  if (isLoading) {
-    return (
-      <div className="flex flex-col h-[60vh] items-center justify-center gap-4">
-        <Loader2 className="size-8 animate-spin text-primary" />
-        <p className="text-muted-foreground">Loading bookings...</p>
-      </div>
-    );
   }
 
   return (
@@ -137,8 +177,13 @@ export default function BookingsPage() {
         }
       />
 
-      {/* ডাটা না থাকলে এম্পটি স্টেট */}
-      {bookings.length === 0 ? (
+      {isLoading ? (
+        <div className="grid gap-4">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <Skeleton key={index} className="h-52 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : bookings.length === 0 ? (
         <EmptyState
           icon={CalendarHeart}
           title={isVendor ? "No booking requests yet" : "No bookings yet"}
@@ -152,100 +197,144 @@ export default function BookingsPage() {
         <div className="grid gap-4">
           {bookings.map((booking) => (
             <Card key={booking._id} className="overflow-hidden">
-              <CardHeader className="bg-muted/30 pb-4 border-b">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <CardTitle className="text-lg text-primary">
-                      Service Booking
-                    </CardTitle>
-                    <p className="text-xs text-muted-foreground">
-                      Request ID: ...{booking._id?.slice(-6)}
-                    </p>
+              <CardHeader className="border-b bg-muted/30 pb-4">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="flex min-w-0 items-center gap-3">
+                    {booking.serviceImage ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={booking.serviceImage}
+                        alt=""
+                        className="size-12 shrink-0 rounded-lg object-cover"
+                      />
+                    ) : null}
+                    <div className="min-w-0 space-y-1">
+                      <CardTitle className="truncate text-lg text-primary">
+                        {booking.serviceTitle || "Service booking"}
+                      </CardTitle>
+                      <p className="text-xs text-muted-foreground">
+                        Request ID: ...{booking._id?.slice(-6)}
+                        {booking.servicePrice != null
+                          ? ` · $${booking.servicePrice}`
+                          : ""}
+                      </p>
+                    </div>
                   </div>
-                  <div>{getStatusBadge(booking.status)}</div>
+                  <StatusBadge status={booking.status} />
                 </div>
               </CardHeader>
-              
-              <CardContent className="pt-6 grid gap-6 sm:grid-cols-2">
-                {/* Customer Info */}
+
+              <CardContent className="grid gap-6 pt-6 sm:grid-cols-2">
                 <div className="space-y-3">
-                  <h4 className="font-semibold text-sm text-foreground">Customer Information</h4>
+                  <h4 className="text-sm font-semibold text-foreground">
+                    {isVendor ? "Customer information" : "Vendor"}
+                  </h4>
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2 text-muted-foreground">
-                      <User className="size-4 text-primary" />
-                      <span className="font-medium text-foreground">{booking.customerName || "Customer"}</span>
+                      <User className="size-4 text-primary" aria-hidden="true" />
+                      <span className="font-medium text-foreground">
+                        {isVendor
+                          ? booking.customerName || "Customer"
+                          : booking.serviceTitle || "WedPlan vendor"}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2 text-muted-foreground">
-                      <span className="size-4 text-center text-primary text-xs font-bold">@</span>
-                      {booking.customerEmail || "email@example.com"}
+                      <span className="size-4 text-center text-xs font-bold text-primary">
+                        @
+                      </span>
+                      {isVendor
+                        ? booking.customerEmail || "email unavailable"
+                        : booking.customerEmail || user.email}
                     </div>
                   </div>
                 </div>
 
-                {/* Event Details */}
                 <div className="space-y-3">
-                  <h4 className="font-semibold text-sm text-foreground">Event Details</h4>
+                  <h4 className="text-sm font-semibold text-foreground">
+                    Event details
+                  </h4>
                   <div className="space-y-2 text-sm text-muted-foreground">
                     <div className="flex items-center gap-2">
-                      <Calendar className="size-4 text-primary" />
-                      {booking.eventDate ? new Date(booking.eventDate).toLocaleDateString('en-US', { 
-                        year: 'numeric', month: 'long', day: 'numeric' 
-                      }) : "Date not provided"}
+                      <Calendar className="size-4 text-primary" aria-hidden="true" />
+                      {booking.eventDate
+                        ? new Date(booking.eventDate).toLocaleDateString("en-US", {
+                            year: "numeric",
+                            month: "long",
+                            day: "numeric",
+                          })
+                        : "Date not provided"}
                     </div>
                     <div className="flex items-center gap-2">
-                      <MapPin className="size-4 text-primary" />
+                      <MapPin className="size-4 text-primary" aria-hidden="true" />
                       {booking.eventLocation || "Location not provided"}
                     </div>
                   </div>
                 </div>
 
-                {/* Message */}
-                <div className="sm:col-span-2 bg-muted/50 p-4 rounded-lg border">
-                  <h4 className="font-semibold text-sm flex items-center gap-2 mb-2 text-foreground">
-                    <MessageSquare className="size-4 text-primary" /> Customer Message
+                <div className="rounded-lg border bg-muted/50 p-4 sm:col-span-2">
+                  <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <MessageSquare className="size-4 text-primary" aria-hidden="true" />
+                    Message
                   </h4>
-                  <p className="text-sm text-muted-foreground italic">
-                    "{booking.message || "No message provided."}"
+                  <p className="text-sm italic text-muted-foreground">
+                    &ldquo;{booking.message || "No message provided."}&rdquo;
                   </p>
                 </div>
               </CardContent>
 
-              {/* Action Buttons (শুধুমাত্র Pending থাকলে দেখাবে) */}
-              {booking.status === "pending" && (
-                <CardFooter className="bg-muted/30 border-t pt-4 flex justify-end gap-3">
-                  
-                  {/* কাস্টমার হলে Cancel বাটন */}
-                  {!isVendor && (
-                    <Button 
-                      variant="outline" 
+              {booking.status === "pending" ? (
+                <CardFooter className="flex justify-end gap-3 border-t bg-muted/30 pt-4">
+                  {!isVendor ? (
+                    <Button
+                      variant="outline"
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => handleStatusChange(booking._id, "cancelled")}
+                      disabled={actionId === booking._id}
+                      onClick={() =>
+                        handleStatusChange(booking._id, "cancelled")
+                      }
                     >
-                      <X className="mr-2 size-4" /> Cancel Request
+                      {actionId === booking._id ? (
+                        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <X className="mr-2 size-4" aria-hidden="true" />
+                      )}
+                      Cancel request
                     </Button>
-                  )}
-
-                  {/* ভেন্ডর হলে Reject এবং Accept বাটন */}
-                  {isVendor && (
+                  ) : (
                     <>
-                      <Button 
-                        variant="outline" 
-                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => handleStatusChange(booking._id, "rejected")}
+                      <Button
+                        variant="outline"
+                        className="text-destructive hover:bg-destructive/10"
+                        disabled={actionId === booking._id}
+                        onClick={() =>
+                          handleStatusChange(booking._id, "rejected")
+                        }
                       >
-                        <X className="mr-2 size-4" /> Reject
+                        {actionId === booking._id ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <X className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Reject
                       </Button>
-                      <Button 
-                        className="bg-green-600 hover:bg-green-700 text-white"
-                        onClick={() => handleStatusChange(booking._id, "accepted")}
+                      <Button
+                        className="bg-green-600 text-white hover:bg-green-700"
+                        disabled={actionId === booking._id}
+                        onClick={() =>
+                          handleStatusChange(booking._id, "accepted")
+                        }
                       >
-                        <Check className="mr-2 size-4" /> Accept
+                        {actionId === booking._id ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Check className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Accept
                       </Button>
                     </>
                   )}
-                  
                 </CardFooter>
-              )}
+              ) : null}
             </Card>
           ))}
         </div>

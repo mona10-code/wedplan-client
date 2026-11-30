@@ -1,30 +1,46 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, UploadCloud, Loader2, X } from "lucide-react";
+import { ArrowLeft, Loader2, UploadCloud, X } from "lucide-react";
+import { toast } from "sonner";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { 
-  Select, 
-  SelectContent, 
-  SelectItem, 
-  SelectTrigger, 
-  SelectValue 
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select";
-import { toast } from "sonner";
+import { Textarea } from "@/components/ui/textarea";
+import { authFetch } from "@/lib/api-client";
+import { uploadImage, validateImageFile } from "@/lib/imgbb";
 
-export default function AddServicePage() {
+const CATEGORIES = [
+  "Photography",
+  "Venue",
+  "Catering",
+  "Decoration",
+  "Makeup",
+] as const;
+
+function ServiceForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get("edit");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [isLoading, setIsLoading] = useState(false);
+  const [isFetching, setIsFetching] = useState(Boolean(editId));
   const [isUploading, setIsUploading] = useState(false);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
-  
+  const [images, setImages] = useState<string[]>([]);
+  const [status, setStatus] = useState<string>("");
+
   const [formData, setFormData] = useState({
     serviceName: "",
     category: "",
@@ -33,51 +49,100 @@ export default function AddServicePage() {
     location: "",
   });
 
-  // টেক্সট এবং নাম্বার ইনপুট হ্যান্ডলার
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setFormData({ ...formData, [e.target.id]: e.target.value });
+  useEffect(() => {
+    if (!editId) return;
+
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const response = await authFetch(`/api/services/${editId}`);
+
+        if (!response.ok) {
+          toast.error("We could not load this service.");
+          router.replace("/dashboard/services");
+          return;
+        }
+
+        const service = await response.json();
+
+        if (cancelled) return;
+
+        setFormData({
+          serviceName: service.serviceName ?? "",
+          category: service.category ?? "",
+          description: service.description ?? "",
+          price: service.price != null ? String(service.price) : "",
+          location: service.location ?? "",
+        });
+        setImages(Array.isArray(service.images) ? service.images : []);
+        setStatus(service.status ?? "");
+      } catch {
+        if (!cancelled) {
+          toast.error("Network error while loading the service.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsFetching(false);
+        }
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [editId, router]);
+
+  const handleChange = (
+    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
+    setFormData((current) => ({
+      ...current,
+      [event.target.id]: event.target.value,
+    }));
   };
 
-  // ছবি আপলোড হ্যান্ডলার (ImgBB)
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleImageChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+
     if (!file) return;
 
-    // লোকাল প্রিভিউ দেখানো (সাথে সাথে ছবি দেখা যাবে)
-    setImagePreview(URL.createObjectURL(file));
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      toast.error(validationError);
+      event.target.value = "";
+      return;
+    }
+
     setIsUploading(true);
 
-    const imgFormData = new FormData();
-    imgFormData.append("image", file);
-
     try {
-      const response = await fetch(`https://api.imgbb.com/1/upload?key=${process.env.NEXT_PUBLIC_IMGBB_API_KEY}`, {
-        method: "POST",
-        body: imgFormData,
-      });
-      const data = await response.json();
-      
-      if (data.success) {
-        setImagePreview(data.data.url); // আসল লিংক সেভ হলো
-        toast.success("Image uploaded successfully!");
-      } else {
-        toast.error("Image upload failed. Try again.");
-        setImagePreview(null);
-      }
+      const url = await uploadImage(file);
+      setImages([url]);
+      toast.success("Image uploaded.");
     } catch (error) {
-      toast.error("Something went wrong with the image upload.");
-      setImagePreview(null);
+      toast.error(
+        error instanceof Error ? error.message : "Image upload failed."
+      );
     } finally {
       setIsUploading(false);
     }
   };
 
-   // ফর্ম সাবমিট হ্যান্ডলার
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
 
-    if (!formData.serviceName || !formData.category || !formData.price || !formData.location) {
-      toast.error("Please fill in all required fields.");
+    if (
+      !formData.serviceName.trim() ||
+      !formData.category ||
+      !formData.price ||
+      !formData.location.trim()
+    ) {
+      toast.error("Please fill in the service name, category, price and location.");
       return;
     }
 
@@ -89,113 +154,146 @@ export default function AddServicePage() {
     setIsLoading(true);
 
     try {
-      // আসল API কল
-      const response = await fetch("/api/services", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include", // Better Auth এর কুকি পাঠানোর জন্য
-        body: JSON.stringify({
-          serviceName: formData.serviceName,
-          category: formData.category,
-          description: formData.description,
-          price: Number(formData.price),
-          location: formData.location,
-          images: imagePreview ? [imagePreview] : [], // ইমেজের লিংক অ্যারে আকারে পাঠাচ্ছি
-        }),
-      });
+      const payload = {
+        serviceName: formData.serviceName.trim(),
+        category: formData.category,
+        description: formData.description.trim(),
+        price: Number(formData.price),
+        location: formData.location.trim(),
+        images,
+      };
 
-      const data = await response.json();
+      const response = await authFetch(
+        editId ? `/api/services/${editId}` : "/api/services",
+        {
+          method: editId ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        }
+      );
 
-      if (response.ok) {
-        toast.success("Service submitted successfully! It is now pending admin approval.");
-        router.push("/dashboard/services");
-      } else {
-        toast.error(data.error || "Failed to add service.");
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        toast.error(data.error || "Could not save the service.");
+        return;
       }
-    } catch (error) {
-      console.error(error);
+
+      toast.success(
+        editId
+          ? data.message || "Service updated."
+          : "Service submitted for approval."
+      );
+      router.push("/dashboard/services");
+      router.refresh();
+    } catch {
       toast.error("Network error. Please check if the server is running.");
     } finally {
       setIsLoading(false);
     }
   };
-  
+
+  if (isFetching) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Skeleton className="h-9 w-64" />
+        <Skeleton className="h-96 w-full rounded-xl" />
+      </div>
+    );
+  }
+
+  const imagePreview = images[0];
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
+    <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center gap-4">
         <Link href="/dashboard/services">
-          <Button variant="outline" size="icon" type="button">
-            <ArrowLeft className="size-4" />
+          <Button variant="outline" size="icon" type="button" aria-label="Back to services">
+            <ArrowLeft className="size-4" aria-hidden="true" />
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-display font-semibold tracking-tight">Add New Service</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Fill out the details below to list your service. Admin approval is required.
+          <h1 className="font-display text-2xl font-semibold tracking-tight">
+            {editId ? "Edit Service" : "Add New Service"}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {editId
+              ? "Update your listing. Rejected services are resubmitted for approval."
+              : "Fill out the details below to list your service. Admin approval is required."}
           </p>
         </div>
       </div>
 
-      {/* Form */}
-      <form onSubmit={handleSubmit} className="space-y-6 bg-card border rounded-xl p-6 shadow-sm">
-        
+      {status === "rejected" ? (
+        <p className="rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
+          This service was rejected. Saving changes resubmits it for review.
+        </p>
+      ) : null}
+
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-xl border bg-card p-6 shadow-sm"
+      >
         <div className="grid gap-4 sm:grid-cols-2">
-          {/* Service Name */}
           <div className="space-y-2">
-            <Label htmlFor="serviceName">Service Name <span className="text-destructive">*</span></Label>
-            <Input 
-              id="serviceName" 
-              placeholder="e.g., Premium Wedding Photography" 
+            <Label htmlFor="serviceName">
+              Service Name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="serviceName"
+              placeholder="e.g., Premium Wedding Photography"
               value={formData.serviceName}
               onChange={handleChange}
               disabled={isLoading}
             />
           </div>
 
-          {/* Category */}
           <div className="space-y-2">
-            <Label htmlFor="category">Category <span className="text-destructive">*</span></Label>
-            <Select 
-              value={formData.category} 
-              onValueChange={(value) => setFormData({ ...formData, category: value || "" })}
+            <Label htmlFor="category">
+              Category <span className="text-destructive">*</span>
+            </Label>
+            <Select
+              value={formData.category}
+              onValueChange={(value) =>
+                setFormData((current) => ({ ...current, category: value || "" }))
+              }
               disabled={isLoading}
             >
-              <SelectTrigger>
+              <SelectTrigger id="category">
                 <SelectValue placeholder="Select a category" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="Photography">Photography</SelectItem>
-                <SelectItem value="Venue">Venue</SelectItem>
-                <SelectItem value="Catering">Catering</SelectItem>
-                <SelectItem value="Decoration">Decoration & Florist</SelectItem>
-                <SelectItem value="Makeup">Makeup & Styling</SelectItem>
+                {CATEGORIES.map((category) => (
+                  <SelectItem key={category} value={category}>
+                    {category}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
 
-          {/* Price */}
           <div className="space-y-2">
-            <Label htmlFor="price">Starting Price ($) <span className="text-destructive">*</span></Label>
-            <Input 
-              id="price" 
-              type="number" 
-              placeholder="e.g., 500" 
+            <Label htmlFor="price">
+              Starting Price ($) <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="price"
+              type="number"
+              min="1"
+              step="1"
+              placeholder="e.g., 500"
               value={formData.price}
               onChange={handleChange}
               disabled={isLoading}
             />
           </div>
 
-          {/* Location */}
           <div className="space-y-2">
-            <Label htmlFor="location">Location <span className="text-destructive">*</span></Label>
-            <Input 
-              id="location" 
-              placeholder="e.g., Dhaka, Bangladesh" 
+            <Label htmlFor="location">
+              Location <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="location"
+              placeholder="e.g., Dhaka, Bangladesh"
               value={formData.location}
               onChange={handleChange}
               disabled={isLoading}
@@ -203,12 +301,11 @@ export default function AddServicePage() {
           </div>
         </div>
 
-        {/* Description */}
         <div className="space-y-2">
           <Label htmlFor="description">Description</Label>
-          <Textarea 
-            id="description" 
-            placeholder="Describe your service in detail..." 
+          <Textarea
+            id="description"
+            placeholder="Describe your service in detail..."
             className="min-h-30"
             value={formData.description}
             onChange={handleChange}
@@ -216,48 +313,60 @@ export default function AddServicePage() {
           />
         </div>
 
-        {/* Image Upload Section */}
         <div className="space-y-2">
           <Label>Service Image</Label>
-          
-          <input 
-            type="file" 
-            accept="image/*" 
-            className="hidden" 
+
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
             ref={fileInputRef}
             onChange={handleImageChange}
             disabled={isLoading || isUploading}
           />
 
-          <div 
+          <div
+            role="button"
+            tabIndex={0}
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed rounded-lg p-8 text-center hover:bg-muted/50 transition-colors cursor-pointer relative overflow-hidden"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className="relative cursor-pointer overflow-hidden rounded-lg border-2 border-dashed p-8 text-center transition-colors hover:bg-muted/50"
           >
             {isUploading ? (
-              <div className="flex flex-col items-center justify-center h-32">
-                <Loader2 className="size-8 text-primary animate-spin mb-2" />
+              <div className="flex h-32 flex-col items-center justify-center">
+                <Loader2 className="mb-2 size-8 animate-spin text-primary" aria-hidden="true" />
                 <p className="text-sm font-medium">Uploading image...</p>
               </div>
             ) : imagePreview ? (
               <div className="flex flex-col items-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={imagePreview} alt="Preview" className="h-32 object-contain mb-2 rounded" />
-                <p className="text-sm text-primary font-medium flex items-center gap-1">
-                  <X className="size-4" /> Click to change image
+                <img
+                  src={imagePreview}
+                  alt="Service preview"
+                  className="mb-2 h-32 rounded object-contain"
+                />
+                <p className="flex items-center gap-1 text-sm font-medium text-primary">
+                  <X className="size-4" aria-hidden="true" /> Click to change image
                 </p>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-32">
-                <UploadCloud className="mx-auto size-8 text-muted-foreground mb-2" />
-                <p className="text-sm font-medium">Click to upload or drag and drop</p>
-                <p className="text-xs text-muted-foreground mt-1">SVG, PNG, JPG or GIF (max. 5MB)</p>
+              <div className="flex h-32 flex-col items-center justify-center">
+                <UploadCloud className="mb-2 size-8 text-muted-foreground" aria-hidden="true" />
+                <p className="text-sm font-medium">Click to upload an image</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  JPG, PNG, WEBP or GIF (max 5MB)
+                </p>
               </div>
             )}
           </div>
         </div>
 
-        {/* Submit Button */}
-        <div className="flex justify-end gap-4 pt-4 border-t">
+        <div className="flex justify-end gap-4 border-t pt-4">
           <Link href="/dashboard/services">
             <Button type="button" variant="outline" disabled={isLoading || isUploading}>
               Cancel
@@ -265,7 +374,12 @@ export default function AddServicePage() {
           </Link>
           <Button type="submit" disabled={isLoading || isUploading}>
             {isLoading ? (
-              <><Loader2 className="mr-2 size-4 animate-spin" /> Submitting...</>
+              <>
+                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                Saving...
+              </>
+            ) : editId ? (
+              "Save changes"
             ) : (
               "Submit for Approval"
             )}
@@ -273,5 +387,19 @@ export default function AddServicePage() {
         </div>
       </form>
     </div>
+  );
+}
+
+export default function AddServicePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-[60vh] items-center justify-center">
+          <Loader2 className="size-8 animate-spin text-primary" aria-hidden="true" />
+        </div>
+      }
+    >
+      <ServiceForm />
+    </Suspense>
   );
 }

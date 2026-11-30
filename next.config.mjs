@@ -4,7 +4,11 @@
  * app is same-origin, cookies stay HTTP-only on this domain, and the API base
  * URL never leaks into client components.
  */
-const API_ORIGIN = process.env.API_ORIGIN ?? "http://localhost:5000"
+const API_ORIGIN = (
+  process.env.API_ORIGIN ??
+  process.env.NEXT_PUBLIC_API_URL ??
+  "http://localhost:5000"
+).replace(/\/+$/, "")
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

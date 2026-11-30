@@ -1,80 +1,122 @@
-"use client"
+"use client";
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
-import Link from "next/link"
-import { Mail, Lock, Loader2 } from "lucide-react"
-import { toast } from "sonner"
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Mail, Lock, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { authClient } from "@/lib/auth-client"
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  getClientOrigin,
+  getGoogleAuthErrorMessage,
+  getSafeNextPath,
+  GOOGLE_AUTH_ERROR_MESSAGE,
+} from "@/lib/auth-redirect";
+import { authClient } from "@/lib/auth-client";
 
 export function SignInForm() {
-  const router = useRouter()
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
+  const router = useRouter();
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  // Better Auth appends `?error=...` when the OAuth callback fails.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthError = params.get("error");
+
+    if (!oauthError) {
+      return;
+    }
+
+    // One-time read of the OAuth callback result; the URL is cleaned right
+    // after, so this cannot loop or cascade renders.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setError(getGoogleAuthErrorMessage(oauthError));
+    setIsLoading(false);
+
+    params.delete("error");
+    params.delete("error_description");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`
+    );
+  }, []);
 
   const redirectAfterAuth = () => {
-    const next = new URLSearchParams(window.location.search).get("next")
-    const destination = next?.startsWith("/") ? next : "/dashboard"
-
-    router.replace(destination)
-    router.refresh()
-  }
+    const destination = getSafeNextPath();
+    router.replace(destination);
+    router.refresh();
+  };
 
   const handleCredentialLogin = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError("")
+    e.preventDefault();
+    setError("");
 
     if (!email || !password) {
-      setError("Please fill in all fields.")
-      return
+      setError("Please fill in all fields.");
+      return;
     }
     if (password.length < 6) {
-      setError("Password must be at least 6 characters.")
-      return
+      setError("Password must be at least 6 characters.");
+      return;
     }
 
-    setIsLoading(true)
+    setIsLoading(true);
 
     const { error: signInError } = await authClient.signIn.email({
       email,
       password,
       rememberMe: true,
-    })
+    });
 
     if (signInError) {
       setError(
         signInError.status === 401
           ? "Incorrect email or password."
           : (signInError.message ?? "We could not sign you in. Please try again.")
-      )
-      setIsLoading(false)
-      return
+      );
+      setIsLoading(false);
+      return;
     }
 
-    toast.success("Welcome back to WedPlan")
-    redirectAfterAuth()
-  }
+    toast.success("Welcome back to WedPlan");
+    redirectAfterAuth();
+  };
 
   const handleGoogleLogin = async () => {
-    setError("")
-    setIsLoading(true)
+    setError("");
+    setIsLoading(true);
 
-    const { error: socialError } = await authClient.signIn.social({
-      provider: "google",
-      callbackURL: "/dashboard",
-    })
+    const destination = getSafeNextPath();
+    const clientOrigin = getClientOrigin();
 
-    if (socialError) {
-      setError("Google sign-in is not available right now. Please use your email and password.")
-      setIsLoading(false)
+    try {
+      const { error: socialError } = await authClient.signIn.social({
+        provider: "google",
+        // Where Better Auth sends the browser after Google redirects back.
+        callbackURL: `${clientOrigin}${destination}`,
+        // Where it sends the browser (with `?error=...`) when consent fails.
+        errorCallbackURL: `${clientOrigin}/sign-in`,
+      });
+
+      if (socialError) {
+        setError(socialError.message || GOOGLE_AUTH_ERROR_MESSAGE);
+        setIsLoading(false);
+      }
+      // On success Better Auth redirects the browser to Google; keep the
+      // button in its loading state until the page unloads.
+    } catch {
+      setError(GOOGLE_AUTH_ERROR_MESSAGE);
+      setIsLoading(false);
     }
-  }
+  };
 
   return (
     <div className="w-full max-w-md mx-auto space-y-6">
@@ -114,7 +156,7 @@ export function SignInForm() {
               id="password"
               type="password"
               autoComplete="current-password"
-              placeholder="••••••••"
+              placeholder="********"
               className="pl-10"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
