@@ -148,7 +148,7 @@ function SubscriptionContent() {
       window.clearTimeout(timeoutId);
       controller.abort();
       // React Strict Mode mounts effects twice in development. Release the
-      // lock when the first pass was aborted so the second pass can finish.
+      // lock when the first pass was aborted so the second pass can finish. 
       if (!settled) {
         processedSessionRef.current = null;
       }
