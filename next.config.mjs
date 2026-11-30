@@ -3,7 +3,7 @@
  * Every browser request to `/api/*` and `/api/auth/*` is proxied there, so the
  * app is same-origin, cookies stay HTTP-only on this domain, and the API base
  * URL never leaks into client components.
- */
+ */ 
 const API_ORIGIN = (
   process.env.API_ORIGIN ??
   process.env.NEXT_PUBLIC_API_URL ??
