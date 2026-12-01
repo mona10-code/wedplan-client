@@ -1,6 +1,4 @@
-import { authClient } from "@/lib/auth-client";
-
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+import { API_BASE_URL, authClient } from "@/lib/auth-client";
 
 const JWT_STORAGE_KEY = "wedplan_jwt_token";
 

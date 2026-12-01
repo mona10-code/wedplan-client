@@ -14,6 +14,7 @@ import {
   getGoogleAuthErrorMessage,
   getSafeNextPath,
   GOOGLE_AUTH_ERROR_MESSAGE,
+  SESSION_COOKIE_BLOCKED_MESSAGE,
 } from "@/lib/auth-redirect";
 import { authClient } from "@/lib/auth-client";
 
@@ -51,12 +52,14 @@ export function SignInForm() {
 
   const redirectAfterAuth = () => {
     const destination = getSafeNextPath();
+    // `router.replace` alone is enough: calling `router.refresh()` right after
+    // can cancel the pending navigation and leave the form on this page.
     router.replace(destination);
-    router.refresh();
   };
 
   const handleCredentialLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setError("");
 
     if (!email || !password) {
@@ -70,24 +73,48 @@ export function SignInForm() {
 
     setIsLoading(true);
 
-    const { error: signInError } = await authClient.signIn.email({
-      email,
-      password,
-      rememberMe: true,
-    });
+    try {
+      const { error: signInError } = await authClient.signIn.email({
+        email: email.trim(),
+        password,
+        rememberMe: true,
+      });
 
-    if (signInError) {
+      if (signInError) {
+        setError(
+          signInError.status === 401
+            ? "Incorrect email or password."
+            : (signInError.message ?? "We could not sign you in. Please try again.")
+        );
+        return;
+      }
+
+      // The password check can succeed while the browser still refuses the
+      // session cookie (cross-site API + blocked third-party cookies). Verify
+      // the session before navigating so the user gets a real message instead
+      // of being bounced back to this page with a spinning button.
+      const { data: freshSession } = await authClient.getSession({
+        query: { disableCookieCache: true },
+      });
+
+      if (!freshSession?.user) {
+        setError(SESSION_COOKIE_BLOCKED_MESSAGE);
+        return;
+      }
+
+      toast.success("Welcome back to WedPlan");
+      redirectAfterAuth();
+    } catch (err) {
       setError(
-        signInError.status === 401
-          ? "Incorrect email or password."
-          : (signInError.message ?? "We could not sign you in. Please try again.")
+        err instanceof Error
+          ? err.message
+          : "We could not sign you in. Please try again."
       );
+    } finally {
+      // Always release the button - a failed redirect or network error must
+      // never leave "Signing in..." spinning forever.
       setIsLoading(false);
-      return;
     }
-
-    toast.success("Welcome back to WedPlan");
-    redirectAfterAuth();
   };
 
   const handleGoogleLogin = async () => {

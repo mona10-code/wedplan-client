@@ -14,6 +14,7 @@ import {
   getGoogleAuthErrorMessage,
   getSafeNextPath,
   GOOGLE_AUTH_ERROR_MESSAGE,
+  SESSION_COOKIE_BLOCKED_MESSAGE,
 } from "@/lib/auth-redirect";
 import { authClient } from "@/lib/auth-client";
 import { uploadImage, validateImageFile } from "@/lib/imgbb";
@@ -96,6 +97,7 @@ export function SignUpForm() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setError("");
 
     if (!formData.name || !formData.email || !formData.password) {
@@ -137,17 +139,28 @@ export function SignUpForm() {
             ? "An account with this email already exists."
             : (signUpError.message ?? "We could not create your account. Please try again.")
         );
-        setIsLoading(false);
+        return;
+      }
+
+      // Same guard as sign-in: never navigate to a dashboard the browser will
+      // not be able to load because the session cookie was dropped.
+      const { data: freshSession } = await authClient.getSession({
+        query: { disableCookieCache: true },
+      });
+
+      if (!freshSession?.user) {
+        setError(SESSION_COOKIE_BLOCKED_MESSAGE);
         return;
       }
 
       toast.success("Account created. Welcome to WedPlan!");
+      // No `router.refresh()` here - it can cancel the pending navigation.
       router.replace(getSafeNextPath());
-      router.refresh();
     } catch (uploadError) {
       setError(
         uploadError instanceof Error ? uploadError.message : "Something went wrong."
       );
+    } finally {
       setIsLoading(false);
     }
   };

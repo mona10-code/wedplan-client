@@ -13,6 +13,15 @@ export const GOOGLE_AUTH_ERROR_MESSAGE =
   "We could not complete Google sign-in. Please try again or use your email and password."
 
 /**
+ * Shown when the password/account check succeeded but the browser did not keep
+ * the session cookie. This is what happens when the Next.js app and the API are
+ * on different sites and third-party cookies are blocked, and it used to leave
+ * the sign-in button spinning forever.
+ */
+export const SESSION_COOKIE_BLOCKED_MESSAGE =
+  "You were signed in, but this browser blocked the session cookie, so the dashboard cannot load. Allow cookies and cross-site tracking (or use the same-origin /api proxy) and try again."
+
+/**
  * Reads `?next=` and only accepts same-origin absolute paths.
  * `//evil.com` and `/\evil.com` are rejected to avoid open redirects.
  */
