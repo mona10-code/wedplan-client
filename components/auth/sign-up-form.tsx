@@ -15,6 +15,7 @@ import {
   getSafeNextPath,
   GOOGLE_AUTH_ERROR_MESSAGE,
   SESSION_COOKIE_BLOCKED_MESSAGE,
+  setPendingRoleCookie,
 } from "@/lib/auth-redirect";
 import { authClient } from "@/lib/auth-client";
 import { uploadImage, validateImageFile } from "@/lib/imgbb";
@@ -82,7 +83,9 @@ export function SignUpForm() {
     // One-time read of the OAuth callback result; the URL is cleaned right
     // after, so this cannot loop or cascade renders.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setError(getGoogleAuthErrorMessage(oauthError));
+    setError(
+      getGoogleAuthErrorMessage(oauthError, params.get("error_description"))
+    );
     setIsLoading(false);
 
     params.delete("error");
@@ -173,9 +176,7 @@ export function SignUpForm() {
     const clientOrigin = getClientOrigin();
 
     const chosenRole = formData.role === "vendor" ? "vendor" : "customer";
-    if (typeof document !== "undefined") {
-      document.cookie = `wedplan_pending_role=${encodeURIComponent(chosenRole)}; path=/; max-age=300; SameSite=Lax`;
-    }
+    setPendingRoleCookie(chosenRole);
 
     try {
       const { error: socialError } = await authClient.signIn.social({

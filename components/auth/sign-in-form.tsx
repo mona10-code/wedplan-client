@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  clearPendingRoleCookie,
   getClientOrigin,
   getGoogleAuthErrorMessage,
   getSafeNextPath,
@@ -37,7 +38,9 @@ export function SignInForm() {
     // One-time read of the OAuth callback result; the URL is cleaned right
     // after, so this cannot loop or cascade renders.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setError(getGoogleAuthErrorMessage(oauthError));
+    setError(
+      getGoogleAuthErrorMessage(oauthError, params.get("error_description"))
+    );
     setIsLoading(false);
 
     params.delete("error");
@@ -120,6 +123,9 @@ export function SignInForm() {
   const handleGoogleLogin = async () => {
     setError("");
     setIsLoading(true);
+
+    // Signing in must never inherit the role picked on the sign-up page.
+    clearPendingRoleCookie();
 
     const destination = getSafeNextPath();
     const clientOrigin = getClientOrigin();
