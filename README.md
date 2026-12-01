@@ -1,21 +1,23 @@
-# Next.js template
+# WedPlan — Client
 
-This is a Next.js template with shadcn/ui.
+Frontend web application for **WedPlan**, built with **Next.js** and **TypeScript**, supporting authentication (Email/Password & Google OAuth), role-based access, and dashboard workflows.
 
-## Adding components
+## Live Deployment
 
-To add components to your app, run the following command:
+- **Client App:** `https://wedplan-client-steel.vercel.app`
+- **Backend API:** `https://wedplan-server-lac.vercel.app`
 
-```bash
-npx shadcn@latest add button
-```
+## Key Features
 
-This will place the ui components in the `components` directory.
+- **Authentication & OAuth:** Email/password sign-up and sign-in alongside Google OAuth integration using Better Auth with same-origin proxy routing (`/api/auth/*`) and role selection support.
+- **Role & Session Handling:** Redirect and session helpers (`auth-client.ts`, `auth-redirect.ts`, `api-client.ts`, `proxy.ts`) to manage post-login redirects and protected routes.
+- **User & Vendor Workflows:** Dedicated sign-up/sign-in forms and dashboard navigation.
 
-## Using components
+## Environment Variables
 
-To use the components in your app, import them as follows:
+Configure these variables locally (e.g., `.env`) and in your **Vercel** project settings:
 
-```tsx
-import { Button } from "@/components/ui/button";
-```
+```env
+NEXT_PUBLIC_API_URL=[https://wedplan-server-lac.vercel.app](https://wedplan-server-lac.vercel.app)
+NEXT_PUBLIC_APP_URL=[https://wedplan-client-steel.vercel.app](https://wedplan-client-steel.vercel.app)
+API_ORIGIN=[https://wedplan-server-lac.vercel.app](https://wedplan-server-lac.vercel.app)
